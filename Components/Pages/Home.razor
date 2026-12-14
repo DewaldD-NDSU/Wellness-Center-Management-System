@@ -1,7 +1,113 @@
 ﻿@page "/"
 
-<PageTitle>Home</PageTitle>
+<PageTitle>Dashboard</PageTitle>
 
-<h1>Hello, world!</h1>
+<div class="dashboard">
 
-Welcome to your new app.
+    <div class="welcome-section">
+        <h1>Dashboard</h1>
+        <p>Welcome to the Wellness Center Management System.</p>
+    </div>
+
+    <div class="dashboard-cards">
+
+        <div class="dashboard-card">
+            <p>Total Members</p>
+            <h2>1,250</h2>
+            <span>Registered members</span>
+        </div>
+
+        <div class="dashboard-card">
+            <p>Today's Classes</p>
+            <h2>12</h2>
+            <span>Scheduled today</span>
+        </div>
+
+        <div class="dashboard-card">
+            <p>Reservations</p>
+            <h2>86</h2>
+            <span>Active reservations</span>
+        </div>
+
+        <div class="dashboard-card">
+            <p>Active Trainers</p>
+            <h2>18</h2>
+            <span>Available trainers</span>
+        </div>
+
+    </div>
+
+    <div class="dashboard-section">
+
+        <h3>Upcoming Classes</h3>
+
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Class</th>
+                    <th>Instructor</th>
+                    <th>Time</th>
+                    <th>Availability</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                <tr>
+                    <td>Yoga</td>
+                    <td>Sarah Johnson</td>
+                    <td>9:00 AM</td>
+                    <td>Available</td>
+                </tr>
+
+                <tr>
+                    <td>Spin Class</td>
+                    <td>Michael Brown</td>
+                    <td>10:30 AM</td>
+                    <td>Full</td>
+                </tr>
+
+                <tr>
+                    <td>Strength Training</td>
+                    <td>David Wilson</td>
+                    <td>12:00 PM</td>
+                    <td>Available</td>
+                </tr>
+
+                <tr>
+                    <td>Pilates</td>
+                    <td>Emily Davis</td>
+                    <td>2:00 PM</td>
+                    <td>Available</td>
+                </tr>
+            </tbody>
+        </table>
+
+    </div>
+
+    <div class="dashboard-section">
+
+        <h3>Quick Actions</h3>
+
+        <div class="quick-actions">
+
+            <a href="/members" class="action-button">
+                Manage Members
+            </a>
+
+            <a href="/memberships" class="action-button">
+                Manage Memberships
+            </a>
+
+            <a href="/classes" class="action-button">
+                View Classes
+            </a>
+
+            <a href="/reservations" class="action-button">
+                View Reservations
+            </a>
+
+        </div>
+
+    </div>
+
+</div>
