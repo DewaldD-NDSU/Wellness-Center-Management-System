@@ -1,0 +1,257 @@
+﻿@page "/members"
+
+@using System.Linq
+
+<PageTitle>Members</PageTitle>
+
+<div class="members-page">
+
+    <div class="page-header">
+        <div>
+            <h1>Members</h1>
+            <p>Manage Wellness Center members and their accounts.</p>
+        </div>
+
+        <button class="add-member-button" @onclick="ShowAddMemberForm">
+            + Add Member
+        </button>
+    </div>
+
+    @if (showMemberForm)
+    {
+        <div class="members-panel add-member-panel">
+            <h3>@(editingMemberId.HasValue ? "Edit Member" : "Add New Member")</h3>
+
+            <div class="form-group">
+                <label>Full Name</label>
+                <input class="form-control"
+                       @bind="formMember.Name"
+                       placeholder="Enter full name" />
+            </div>
+
+            <div class="form-group">
+                <label>Email</label>
+                <input class="form-control"
+                       type="email"
+                       @bind="formMember.Email"
+                       placeholder="Enter email address" />
+            </div>
+
+            <div class="form-group">
+                <label>Membership</label>
+                <select class="form-control" @bind="formMember.Membership">
+                    <option value="Basic">Basic</option>
+                    <option value="Standard">Standard</option>
+                    <option value="Premium">Premium</option>
+                </select>
+            </div>
+
+            <div class="form-actions">
+                <button class="add-member-button" @onclick="SaveMember">
+                    @(editingMemberId.HasValue ? "Save Changes" : "Save Member")
+                </button>
+
+                <button class="cancel-button" @onclick="CancelForm">
+                    Cancel
+                </button>
+            </div>
+        </div>
+    }
+
+    <div class="members-panel">
+
+        <div class="members-toolbar">
+            <h3>All Members</h3>
+
+            <input class="form-control search-input"
+                   type="text"
+                   placeholder="Search members..."
+                   @bind="searchTerm"
+                   @bind:event="oninput" />
+        </div>
+
+        <div class="table-responsive">
+            <table class="table members-table">
+                <thead>
+                    <tr>
+                        <th>Member ID</th>
+                        <th>Name</th>
+                        <th>Email</th>
+                        <th>Membership</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    @foreach (var member in FilteredMembers)
+                    {
+                        <tr>
+                            <td>@member.Id</td>
+                            <td>@member.Name</td>
+                            <td>@member.Email</td>
+                            <td>@member.Membership</td>
+                            <td>
+                                <span class="member-status @(member.Status == "Active" ? "active" : "inactive")">
+                                    @member.Status
+                                </span>
+                            </td>
+                            <td>
+                                <div class="member-actions">
+                                    <button class="edit-button"
+                                            @onclick="() => ShowEditMemberForm(member)">
+                                        Edit
+                                    </button>
+
+                                    <button class="delete-button"
+                                            @onclick="() => DeleteMember(member.Id)">
+                                        Delete
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+
+                    @if (!FilteredMembers.Any())
+                    {
+                        <tr>
+                            <td colspan="6" class="text-center">
+                                No members found.
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <p class="member-count">
+            Showing @FilteredMembers.Count() members
+        </p>
+
+    </div>
+
+</div>
+
+@code {
+    private string searchTerm = "";
+
+    private bool showMemberForm = false;
+
+    private int? editingMemberId = null;
+
+    private Member formMember = new()
+    {
+        Membership = "Basic",
+        Status = "Active"
+    };
+
+    private List<Member> memberList = new()
+    {
+        new Member { Id = 1001, Name = "John Smith", Email = "john@example.com", Membership = "Premium", Status = "Active" },
+        new Member { Id = 1002, Name = "Sarah Johnson", Email = "sarah@example.com", Membership = "Standard", Status = "Active" },
+        new Member { Id = 1003, Name = "Michael Brown", Email = "michael@example.com", Membership = "Basic", Status = "Inactive" },
+        new Member { Id = 1004, Name = "Emily Davis", Email = "emily@example.com", Membership = "Premium", Status = "Active" },
+        new Member { Id = 1005, Name = "David Wilson", Email = "david@example.com", Membership = "Standard", Status = "Active" }
+    };
+
+    private IEnumerable<Member> FilteredMembers =>
+        memberList.AsEnumerable().Where(member =>
+            member.Name.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+            member.Email.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+            member.Id.ToString().Contains(searchTerm, StringComparison.OrdinalIgnoreCase));
+
+    private void ShowAddMemberForm()
+    {
+        editingMemberId = null;
+
+        formMember = new Member
+        {
+            Membership = "Basic",
+            Status = "Active"
+        };
+
+        showMemberForm = true;
+    }
+
+    private void ShowEditMemberForm(Member member)
+    {
+        editingMemberId = member.Id;
+
+        formMember = new Member
+        {
+            Id = member.Id,
+            Name = member.Name,
+            Email = member.Email,
+            Membership = member.Membership,
+            Status = member.Status
+        };
+
+        showMemberForm = true;
+    }
+
+    private void SaveMember()
+    {
+        if (string.IsNullOrWhiteSpace(formMember.Name) ||
+            string.IsNullOrWhiteSpace(formMember.Email))
+        {
+            return;
+        }
+
+        if (editingMemberId.HasValue)
+        {
+            var existingMember = memberList.FirstOrDefault(
+                member => member.Id == editingMemberId.Value);
+
+            if (existingMember != null)
+            {
+                existingMember.Name = formMember.Name.Trim();
+                existingMember.Email = formMember.Email.Trim();
+                existingMember.Membership = formMember.Membership;
+            }
+        }
+        else
+        {
+            formMember.Id = memberList.Count > 0
+                ? memberList.Max(member => member.Id) + 1
+                : 1001;
+
+            formMember.Name = formMember.Name.Trim();
+            formMember.Email = formMember.Email.Trim();
+
+            memberList.Add(formMember);
+        }
+
+        CancelForm();
+    }
+
+    private void DeleteMember(int id)
+    {
+        var member = memberList.FirstOrDefault(member => member.Id == id);
+
+        if (member != null)
+        {
+            memberList.Remove(member);
+        }
+    }
+
+    private void CancelForm()
+    {
+        showMemberForm = false;
+        editingMemberId = null;
+
+        formMember = new Member
+        {
+            Membership = "Basic",
+            Status = "Active"
+        };
+    }
+
+    private class Member
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+        public string Email { get; set; } = "";
+        public string Membership { get; set; } = "";
+        public string Status { get; set; } = "";
+    }
+}

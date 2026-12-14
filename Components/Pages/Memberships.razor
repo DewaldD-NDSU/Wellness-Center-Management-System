@@ -1,0 +1,252 @@
+﻿@page "/memberships"
+
+<PageTitle>Memberships</PageTitle>
+
+<div class="memberships-page">
+
+    <div class="page-header">
+        <div>
+            <h1>Memberships</h1>
+            <p>Manage Wellness Center membership plans.</p>
+        </div>
+
+        <button class="add-membership-button" @onclick="ShowAddForm">
+            + Add Membership
+        </button>
+    </div>
+
+    @if (showForm)
+    {
+        <div class="memberships-panel add-membership-panel">
+            <h3>@(editingMembership == null ? "Add New Membership" : "Edit Membership")</h3>
+
+            <div class="form-group">
+                <label>Membership Name</label>
+                <input class="form-control"
+                       @bind="formMembership.Name"
+                       placeholder="Enter membership name" />
+            </div>
+
+            <div class="form-group">
+                <label>Monthly Price</label>
+                <input class="form-control"
+                       type="number"
+                       min="0"
+                       step="0.01"
+                       @bind="formMembership.Price" />
+            </div>
+
+            <div class="form-group">
+                <label>Description</label>
+                <input class="form-control"
+                       @bind="formMembership.Description"
+                       placeholder="Enter description" />
+            </div>
+
+            <div class="form-group">
+                <label>Status</label>
+                <select class="form-control" @bind="formMembership.Status">
+                    <option value="Active">Active</option>
+                    <option value="Inactive">Inactive</option>
+                </select>
+            </div>
+
+            <div class="form-actions">
+                <button class="add-membership-button" @onclick="SaveMembership">
+                    @(editingMembership == null ? "Save Membership" : "Save Changes")
+                </button>
+
+                <button class="cancel-button" @onclick="CancelForm">
+                    Cancel
+                </button>
+            </div>
+
+            @if (!string.IsNullOrEmpty(errorMessage))
+            {
+                <p class="validation-message">@errorMessage</p>
+            }
+        </div>
+    }
+
+    <div class="membership-cards">
+        @foreach (var membership in membershipList)
+        {
+            <div class="membership-card">
+                <h3>@membership.Name</h3>
+                <h2>$@membership.Price.ToString("0.##") <span>/ month</span></h2>
+                <p>@membership.Description</p>
+            </div>
+        }
+    </div>
+
+    <div class="memberships-panel">
+        <h3>Membership Plans</h3>
+
+        <div class="table-responsive">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Plan</th>
+                        <th>Monthly Price</th>
+                        <th>Description</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    @foreach (var membership in membershipList)
+                    {
+                        <tr>
+                            <td>@membership.Name</td>
+                            <td>$@membership.Price.ToString("0.##")</td>
+                            <td>@membership.Description</td>
+                            <td>@membership.Status</td>
+                            <td>
+                                <div class="membership-actions">
+                                    <button class="edit-button"
+                                            @onclick="() => ShowEditForm(membership)">
+                                        Edit
+                                    </button>
+
+                                    <button class="delete-button"
+                                            @onclick="() => DeleteMembership(membership)">
+                                        Delete
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+</div>
+
+@code {
+    private bool showForm = false;
+    private string errorMessage = "";
+
+    private MembershipPlan? editingMembership = null;
+
+    private MembershipPlan formMembership = new()
+    {
+        Status = "Active"
+    };
+
+    private List<MembershipPlan> membershipList = new()
+    {
+        new MembershipPlan
+        {
+            Name = "Basic",
+            Price = 25,
+            Description = "Access to standard wellness center facilities.",
+            Status = "Active"
+        },
+        new MembershipPlan
+        {
+            Name = "Standard",
+            Price = 40,
+            Description = "Facility access and group fitness classes.",
+            Status = "Active"
+        },
+        new MembershipPlan
+        {
+            Name = "Premium",
+            Price = 60,
+            Description = "Full access to facilities and premium services.",
+            Status = "Active"
+        }
+    };
+
+    private void ShowAddForm()
+    {
+        editingMembership = null;
+
+        formMembership = new MembershipPlan
+        {
+            Status = "Active"
+        };
+
+        errorMessage = "";
+        showForm = true;
+    }
+
+    private void ShowEditForm(MembershipPlan membership)
+    {
+        editingMembership = membership;
+
+        formMembership = new MembershipPlan
+        {
+            Name = membership.Name,
+            Price = membership.Price,
+            Description = membership.Description,
+            Status = membership.Status
+        };
+
+        errorMessage = "";
+        showForm = true;
+    }
+
+    private void DeleteMembership(MembershipPlan membership)
+     {
+        membershipList.Remove(membership);
+     }
+
+    private void SaveMembership()
+    {
+        if (string.IsNullOrWhiteSpace(formMembership.Name) ||
+            string.IsNullOrWhiteSpace(formMembership.Description))
+        {
+            errorMessage = "Please enter a membership name and description.";
+            return;
+        }
+
+        if (formMembership.Price <= 0)
+        {
+            errorMessage = "Please enter a price greater than zero.";
+            return;
+        }
+
+        if (editingMembership != null)
+        {
+            editingMembership.Name = formMembership.Name.Trim();
+            editingMembership.Price = formMembership.Price;
+            editingMembership.Description = formMembership.Description.Trim();
+            editingMembership.Status = formMembership.Status;
+        }
+        else
+        {
+            membershipList.Add(new MembershipPlan
+            {
+                Name = formMembership.Name.Trim(),
+                Price = formMembership.Price,
+                Description = formMembership.Description.Trim(),
+                Status = formMembership.Status
+            });
+        }
+
+        CancelForm();
+    }
+
+    private void CancelForm()
+    {
+        showForm = false;
+        errorMessage = "";
+        editingMembership = null;
+
+        formMembership = new MembershipPlan
+        {
+            Status = "Active"
+        };
+    }
+
+    private class MembershipPlan
+    {
+        public string Name { get; set; } = "";
+        public decimal Price { get; set; }
+        public string Description { get; set; } = "";
+        public string Status { get; set; } = "";
+    }
+}
