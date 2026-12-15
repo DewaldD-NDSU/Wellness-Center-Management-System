@@ -11,9 +11,9 @@ namespace Wellness_Center_Management_System.Models.Interfaces
         int MaxCapacity { get; set; }
         int ReservedCount { get; set; }
 
-        void CreateSession();
+        void CreateSession(DateTime startTime, DateTime endTime, string roomLocation, int maxCapacity);
         void UpdateSchedule(DateTime startTime, DateTime endTime, string roomLocation);
         bool CheckCapacity();
-        void GetRoster();
+        Dictionary<int, User> GetRoster();
     }
 }

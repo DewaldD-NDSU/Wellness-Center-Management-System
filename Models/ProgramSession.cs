@@ -30,8 +30,16 @@ namespace Wellness_Center_Management_System.Models
         [Range(0, 1000)]
         public int ReservedCount { get; set; }
 
-        public void CreateSession()
+        Dictionary<int, User> Roster;
+
+        public void CreateSession(DateTime startTime, DateTime endTime, string roomLocation, int maxCapacity)
         {
+            StartTime = startTime;
+            EndTime = endTime;
+            RoomLocation = roomLocation;
+            MaxCapacity = maxCapacity;
+            ReservedCount = 0; // Initialize reserved count to zero when scheduling a new session
+            Roster = new Dictionary<int, User>();
         }
 
         public void UpdateSchedule(DateTime startTime, DateTime endTime, string roomLocation)
@@ -46,8 +54,37 @@ namespace Wellness_Center_Management_System.Models
             return ReservedCount < MaxCapacity;
         }
 
-        public void GetRoster()
+
+        public void AddToRoster(User user)
         {
+            int id = user.UserId;
+
+            if (id < 0) throw new ArgumentOutOfRangeException("userId", "User ID must be positive.");
+
+            if (!CheckCapacity()) throw new ArgumentException("Cannot be added to Roster; Roster is full");
+
+            else 
+            {
+                Roster.Add(id, user);
+                ReservedCount++;
+            }
+
         }
+
+        public void removeFromRoster(User user)
+        {
+            int id = user.UserId;
+
+            if (id < 0) throw new ArgumentOutOfRangeException("memberId", "Member ID must be positive.");
+            if (!Roster.ContainsKey(id)) throw new ArgumentException("Member ID not found in Roster");
+            else
+            {
+                Roster.Remove(id);
+                ReservedCount--;
+            }
+        }
+        public Dictionary<int, User> GetRoster() => Roster;
+
+        
     }
 }

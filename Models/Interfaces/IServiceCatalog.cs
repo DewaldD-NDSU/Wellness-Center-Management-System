@@ -11,8 +11,7 @@ namespace Wellness_Center_Management_System.Models.Interfaces
         int PrerequisiteTier { get; set; }
         bool IsAvailable { get; set; }
 
-        void AddService();
-        void UpdateServiceDetails(string serviceName, string description, decimal price, int ageMin, int ageMax, int prerequisiteTier);
+        void AddService(string serviceName, string description, decimal price, int ageMin, int ageMax, int prerequisiteTier);
         bool FilterByEligibility(int age, int memberTier);
         void ToggleAvailability();
     }

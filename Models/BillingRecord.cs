@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 using Wellness_Center_Management_System.Models.Interfaces;
 
 namespace Wellness_Center_Management_System.Models
@@ -12,6 +13,7 @@ namespace Wellness_Center_Management_System.Models
         public int MemberId { get; set; }
 
         [Range(typeof(decimal), "0.01", "10000000")]
+        [Column(TypeName = "decimal(18, 2)")]
         public decimal Amount { get; set; }
 
         [Required]

@@ -22,15 +22,14 @@ namespace Wellness_Center_Management_System.Models
 
         public void BookSession()
         {
+            // Logic to book a session for the member, ensuring that the session is available and not overbooked.
         }
 
-        public void CancelReservation()
-        {
-            Status = ReservationStatus.Cancelled;
-        }
+        public void CancelReservation() => Status = ReservationStatus.Cancelled;    
 
         public void PromoteWaitlist()
         {
+            // Logic to promote a waitlisted member to a confirmed reservation if a spot becomes available.
         }
     }
 

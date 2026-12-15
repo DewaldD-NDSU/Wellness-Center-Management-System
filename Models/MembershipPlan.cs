@@ -45,6 +45,10 @@ namespace Wellness_Center_Management_System.Models
 
         public void CheckEntitlement(string benefit)
         {
+            if (!IncludedBenefits.Contains(benefit))
+            {
+                throw new InvalidOperationException("Benefit not included in the plan.");
+            }
         }
 
         public void DeactivatePlan() => ActiveStatus = false;

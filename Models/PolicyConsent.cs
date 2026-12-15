@@ -26,14 +26,28 @@ namespace Wellness_Center_Management_System.Models
 
         public void RecordSignature(string digitalSignatureToken)
         {
+            DigitalSignatureToken = digitalSignatureToken;
+            SignedTimestamp = DateTime.UtcNow;
         }
 
         public void VerifyConsent()
         {
+            if (SignedTimestamp != null && !string.IsNullOrEmpty(DigitalSignatureToken))
+            {
+                // Logic to verify the digital signature and ensure the consent is valid.
+            }
+
+            else
+            {
+                throw new InvalidOperationException("Consent has not been signed or verified.");
+            }
+
+
         }
 
         public void GetActiveWaiver()
         {
+            // Logic to retrieve the most recent active waiver for the member, if applicable.
         }
     }
 }

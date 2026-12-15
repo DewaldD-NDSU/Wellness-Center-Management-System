@@ -37,15 +37,9 @@ namespace Wellness_Center_Management_System.Models
             DurationMinutes = durationMinutes;
         }
 
-        public void CancelAppointment()
-        {
-            Status = TrainerAppointmentStatus.Cancelled;
-        }
+        public void CancelAppointment() => Status = TrainerAppointmentStatus.Cancelled;
 
-        public void CompleteSession()
-        {
-            Status = TrainerAppointmentStatus.Completed;
-        }
+        public void CompleteSession() => Status = TrainerAppointmentStatus.Completed;
     }
 
     public enum TrainerAppointmentStatus
