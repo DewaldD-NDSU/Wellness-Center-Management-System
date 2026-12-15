@@ -13,15 +13,11 @@ namespace Wellness_Center_Management_System.Models
         [Required]
         public HouseholdAccountStatus AccountStatus { get; set; } = HouseholdAccountStatus.Active;
 
-        public void UpdateGuardian(int guardianId)
-        {
-            PrimaryGuardianId = guardianId;
-        }
 
-        public void DeactivateHousehold()
-        {
-            AccountStatus = HouseholdAccountStatus.Inactive;
-        }
+
+        public void UpdateGuardian(int guardianId) => PrimaryGuardianId = guardianId;
+
+        public void DeactivateHousehold() => AccountStatus = HouseholdAccountStatus.Inactive;
     }
 
     public enum HouseholdAccountStatus

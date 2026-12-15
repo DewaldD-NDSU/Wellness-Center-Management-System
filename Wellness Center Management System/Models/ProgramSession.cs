@@ -32,6 +32,7 @@ namespace Wellness_Center_Management_System.Models
 
         Dictionary<int, User> Roster;
 
+        //Constructor to initialize a new program session with required properties.
         public void CreateSession(DateTime startTime, DateTime endTime, string roomLocation, int maxCapacity)
         {
             StartTime = startTime;
@@ -49,12 +50,9 @@ namespace Wellness_Center_Management_System.Models
             RoomLocation = roomLocation;
         }
 
-        public bool CheckCapacity()
-        {
-            return ReservedCount < MaxCapacity;
-        }
+        public bool CheckCapacity() => ReservedCount < MaxCapacity;
 
-
+        //Method to add a user to the session roster if capacity allows.
         public void AddToRoster(User user)
         {
             int id = user.UserId;
@@ -71,12 +69,13 @@ namespace Wellness_Center_Management_System.Models
 
         }
 
-        public void removeFromRoster(User user)
+        //Method to remove a user from the session roster.
+        public void RemoveFromRoster(User user)
         {
             int id = user.UserId;
 
-            if (id < 0) throw new ArgumentOutOfRangeException("memberId", "Member ID must be positive.");
-            if (!Roster.ContainsKey(id)) throw new ArgumentException("Member ID not found in Roster");
+            if (id < 0) throw new ArgumentOutOfRangeException("userId", "User ID must be positive.");
+            if (!Roster.ContainsKey(id)) throw new ArgumentException("User ID not found in Roster");
             else
             {
                 Roster.Remove(id);

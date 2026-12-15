@@ -24,18 +24,25 @@ namespace Wellness_Center_Management_System.Models
         [Required]
         public AttendanceStatus Status { get; set; }
 
-        List<object> participantInformation = new List<object>();
-        Dictionary<DateTime, List<object>> attendanceHistory = new Dictionary<DateTime, List<object>>();
+        Dictionary<DateTime, List<AttendanceLog>> attendanceHistory = new Dictionary<DateTime, List<AttendanceLog>>();
 
-        public void RecordAttendance()
+        //Creates and records a new attendance log entry for a participant in a session.
+        public void RecordAttendance(int participantId, int sessionId, DateTime checkInTimestamp, string entryMethod, AttendanceStatus status)
         {
-            participantInformation.Clear();
-            participantInformation.Add(ParticipantId);
-            participantInformation.Add(SessionId);
-            participantInformation.Add(EntryMethod);
-            participantInformation.Add(Status);
+            AttendanceLog log = new AttendanceLog
+            {
+                ParticipantId = participantId,
+                SessionId = sessionId,
+                CheckInTimestamp = checkInTimestamp,
+                EntryMethod = entryMethod,
+                Status = status
+            };
 
-            attendanceHistory.Add(CheckInTimestamp, participantInformation);
+            if (!attendanceHistory.ContainsKey(checkInTimestamp))
+            {
+                attendanceHistory[checkInTimestamp] = new List<AttendanceLog>();
+            }
+            attendanceHistory[checkInTimestamp].Add(log);
         }
         public void MarkNoShow() => Status = AttendanceStatus.NoShow;
         public void GetAttendanceHistory()

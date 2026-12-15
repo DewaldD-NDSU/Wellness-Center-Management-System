@@ -14,20 +14,13 @@ namespace Wellness_Center_Management_System.Models
         [Required]
         public StaffStatus Status { get; set; } = StaffStatus.Active;
 
-        public void UpdateCertification(string certification)
-        {
-            Certification = certification;
-        }
+        public void UpdateCertification(string certification) => Certification = certification;
 
-        public void UpdateRole(string role)
-        {
-            Role = role;
-        }
 
-        public void DeactivateStaff()
-        {
-            Status = StaffStatus.Inactive;
-        }
+        public void UpdateRole(string role) => Role = role;
+
+        public void DeactivateStaff() => Status = StaffStatus.Inactive;
+
     }
 
     public enum StaffStatus

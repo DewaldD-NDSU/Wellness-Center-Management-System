@@ -11,7 +11,7 @@ namespace Wellness_Center_Management_System.Models.Interfaces
         string EntryMethod { get; set; }
         AttendanceStatus Status { get; set; }
 
-        void RecordAttendance();
+        void RecordAttendance(int participantId, int sessionId, DateTime checkInTimestamp, string entryMethod, AttendanceStatus status);
         void MarkNoShow();
         void GetAttendanceHistory();
     }

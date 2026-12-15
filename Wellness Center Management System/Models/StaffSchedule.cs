@@ -26,6 +26,8 @@ namespace Wellness_Center_Management_System.Models
 
         Dictionary<DateRange, List<object>> Schedule = new Dictionary<DateRange, List<object>>();
 
+
+        //Create a shift for a staff member with the specified role and location zone.
         public void AssignShift(int staffId, DateTime shiftStart, DateTime shiftEnd, string assignedRole, string locationZone)
         {
             var dateRange = new DateRange(shiftStart, shiftEnd);
@@ -36,6 +38,7 @@ namespace Wellness_Center_Management_System.Models
             Schedule[dateRange].Add(new { StaffId = staffId, AssignedRole = assignedRole, LocationZone = locationZone });
         }
 
+        //Update the availability of a staff member for a specific shift, ensuring that the staff member is already assigned to that shift.
         public void UpdateAvailability(int staffId, DateTime shiftStart, DateTime shiftEnd, DateRange key)
         {
             bool hasFound = false;

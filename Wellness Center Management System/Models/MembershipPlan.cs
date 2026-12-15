@@ -25,6 +25,7 @@ namespace Wellness_Center_Management_System.Models
 
         public bool ActiveStatus { get; set; } = true;
 
+        //Constructor to initialize a new membership plan with required properties.
         public void CreatePlan(string planName, int tierLevel, decimal price, PlanBillingFrequency billingFrequency)
         {
             PlanName = planName;

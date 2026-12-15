@@ -29,6 +29,7 @@ namespace Wellness_Center_Management_System.Models
 
         public string? UserType { get; set; } = "Member"; //Member, Household, Staff, Administrator...
 
+        //Constructor to initialize a new user with required properties.
         public void CreateAccount(string name, string email, string? phone = null, string? accessCardId = null)
         {
             Name = name;
@@ -38,6 +39,7 @@ namespace Wellness_Center_Management_System.Models
             CreatedAt = DateTime.UtcNow;
         }
 
+        //Method to update user profile information.
         public void UpdateProfile(string name, string email, string? phone = null, string? accessCardId = null)
         {
             Name = name;

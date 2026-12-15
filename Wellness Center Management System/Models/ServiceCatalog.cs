@@ -30,6 +30,7 @@ namespace Wellness_Center_Management_System.Models
 
         public bool IsAvailable { get; set; } = true;
 
+        //Constructor to initialize a new service with required properties.
         public void AddService(string serviceName, string description, decimal price, int ageMin, int ageMax, int prerequisiteTier)
         {
             ServiceName = serviceName;

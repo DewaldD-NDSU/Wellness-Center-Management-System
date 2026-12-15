@@ -9,6 +9,8 @@ namespace Wellness_Center_Management_System.Models
 
         public int? LinkedHouseholdId { get; set; }
 
+
+
         public void RequestCancellation()
         {
             // Logic to handle membership cancellation requests, including any necessary notifications or confirmations.
