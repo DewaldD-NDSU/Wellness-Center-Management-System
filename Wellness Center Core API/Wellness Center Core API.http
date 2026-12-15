@@ -1,0 +1,6 @@
+@Wellness_Center_Core_API_HostAddress = http://localhost:5003
+
+GET {{Wellness_Center_Core_API_HostAddress}}/openapi/v1.json
+Accept: application/json
+
+###

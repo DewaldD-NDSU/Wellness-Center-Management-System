@@ -1,0 +1,59 @@
+﻿using System.ComponentModel.DataAnnotations;
+using Wellness_Center_Management_System.Models.Interfaces;
+
+namespace Wellness_Center_Management_System.Models
+{
+    public class User : IUser
+    {
+        [Key]
+        public int UserId { get; set; }
+
+        [Required]
+        [StringLength(100, MinimumLength = 2)]
+        public string Name { get; set; } = string.Empty;
+
+        [Required]
+        [EmailAddress]
+        [StringLength(254)]
+        public string Email { get; set; } = string.Empty;
+
+        [Phone]
+        [StringLength(20)]
+        public string? Phone { get; set; }
+
+        [StringLength(50)]
+        public string? AccessCardId { get; set; }
+
+        [Required]
+        public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+        public string? UserType { get; set; } = "Member"; //Member, Household, Staff, Administrator...
+
+        public void CreateAccount(string name, string email, string? phone = null, string? accessCardId = null)
+        {
+            Name = name;
+            Email = email;
+            Phone = phone;
+            AccessCardId = accessCardId;
+            CreatedAt = DateTime.UtcNow;
+        }
+
+        public void UpdateProfile(string name, string email, string? phone = null, string? accessCardId = null)
+        {
+            Name = name;
+            Email = email;
+            Phone = phone;
+            AccessCardId = accessCardId;
+        }
+
+        public void CheckIn()
+        {
+            // Logic to record check-in time and update attendance records
+        }
+
+        public void DeactivateAccount()
+        {
+            // Logic to deactivate the account
+        }
+    }
+}

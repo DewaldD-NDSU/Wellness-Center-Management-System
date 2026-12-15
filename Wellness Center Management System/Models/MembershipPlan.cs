@@ -1,0 +1,64 @@
+﻿using System.ComponentModel.DataAnnotations;
+using Wellness_Center_Management_System.Models.Interfaces;
+
+namespace Wellness_Center_Management_System.Models
+{
+    public class MembershipPlan : IPlan
+    {
+        [Key]
+        public int PlanId { get; set; }
+
+        [Required]
+        [StringLength(50, MinimumLength = 2)]
+        public string PlanName { get; set; } = string.Empty;
+
+        [Range(1, int.MaxValue)]
+        public int TierLevel { get; set; }
+
+        [Range(typeof(decimal), "0.01", "1000000")]
+        public decimal Price { get; set; }
+
+        [Required]
+        public PlanBillingFrequency BillingFrequency { get; set; } = PlanBillingFrequency.Monthly;
+
+        public List<string> IncludedBenefits { get; set; } = new();
+
+        public bool ActiveStatus { get; set; } = true;
+
+        public void CreatePlan(string planName, int tierLevel, decimal price, PlanBillingFrequency billingFrequency)
+        {
+            PlanName = planName;
+            TierLevel = tierLevel;
+            Price = price;
+            BillingFrequency = billingFrequency;
+        }
+
+        public void UpdatePricing(decimal price)
+        {
+            if (price <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(price), "Price must be greater than zero.");
+            }
+
+            Price = price;
+        }
+
+        public void CheckEntitlement(string benefit)
+        {
+            if (!IncludedBenefits.Contains(benefit))
+            {
+                throw new InvalidOperationException("Benefit not included in the plan.");
+            }
+        }
+
+        public void DeactivatePlan() => ActiveStatus = false;
+    }
+
+    public enum PlanBillingFrequency
+    {
+        Weekly,
+        Monthly,
+        Quarterly,
+        Annually
+    }
+}

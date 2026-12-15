@@ -1,0 +1,42 @@
+@page "/users"
+@using Microsoft.AspNetCore.Components.QuickGrid
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Data
+@implements IAsyncDisposable
+@inject IDbContextFactory<Wellness_Center_Management_System.Data.WellnessCenterContext> DbFactory
+@inject NavigationManager NavigationManager
+
+<PageTitle>Index</PageTitle>
+
+<h1>Index</h1>
+
+<p>
+    <a href="users/create">Create New</a>
+</p>
+
+<QuickGrid Class="table" Items="context.Users">
+    <PropertyColumn Property="user => user.Name" />
+    <PropertyColumn Property="user => user.Email" />
+    <PropertyColumn Property="user => user.Phone" />
+    <PropertyColumn Property="user => user.AccessCardId" />
+    <PropertyColumn Property="user => user.CreatedAt" />
+    <PropertyColumn Property="user => user.UserType" />
+
+    <TemplateColumn Context="user">
+        <a href="@($"users/edit?userid={user.UserId}")">Edit</a> |
+        <a href="@($"users/details?userid={user.UserId}")">Details</a> |
+        <a href="@($"users/delete?userid={user.UserId}")">Delete</a>
+    </TemplateColumn>
+</QuickGrid>
+
+@code {
+    private WellnessCenterContext context = default!;
+
+    protected override void OnInitialized()
+    {
+        context = DbFactory.CreateDbContext();
+    }
+
+    public async ValueTask DisposeAsync() => await context.DisposeAsync();
+}

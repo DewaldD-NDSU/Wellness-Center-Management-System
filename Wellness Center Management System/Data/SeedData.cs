@@ -1,0 +1,779 @@
+﻿using Microsoft.EntityFrameworkCore;
+using Wellness_Center_Management_System.Models;
+
+namespace Wellness_Center_Management_System.Data
+{
+    public class SeedData
+    {
+        public static void Initialize(IServiceProvider serviceProvider)
+        {
+            using var context = new WellnessCenterContext(
+                serviceProvider.GetRequiredService<DbContextOptions<WellnessCenterContext>>());
+
+            if (context.Users == null)
+            {
+                throw new NullReferenceException("Null User Dbset");
+            }
+
+            if (context.Users.Any()) return;
+
+            using var transaction = context.Database.BeginTransaction();
+            var now = DateTime.UtcNow;
+
+            context.Members.AddRange(
+                new Member
+                {
+                    Name = "Avery Johnson",
+                    Email = "avery.johnson@example.com",
+                    Phone = "701-555-0101",
+                    AccessCardId = "SEED-MEMBER-001",
+                    CreatedAt = now,
+                    UserType = "Member",
+                    MembershipStatus = MemberMembershipStatus.Active,
+                    LinkedHouseholdId = null
+                },
+                new Member
+                {
+                    Name = "Blake Smith",
+                    Email = "blake.smith@example.com",
+                    Phone = "701-555-0102",
+                    AccessCardId = "SEED-MEMBER-002",
+                    CreatedAt = now,
+                    UserType = "Member",
+                    MembershipStatus = MemberMembershipStatus.Active,
+                    LinkedHouseholdId = null
+                },
+                new Member
+                {
+                    Name = "Cameron Lee",
+                    Email = "cameron.lee@example.com",
+                    Phone = "701-555-0103",
+                    AccessCardId = "SEED-MEMBER-003",
+                    CreatedAt = now,
+                    UserType = "Member",
+                    MembershipStatus = MemberMembershipStatus.Active,
+                    LinkedHouseholdId = null
+                },
+                new Member
+                {
+                    Name = "Dakota Miller",
+                    Email = "dakota.miller@example.com",
+                    Phone = "701-555-0104",
+                    AccessCardId = "SEED-MEMBER-004",
+                    CreatedAt = now,
+                    UserType = "Member",
+                    MembershipStatus = MemberMembershipStatus.Holding,
+                    LinkedHouseholdId = null
+                },
+                new Member
+                {
+                    Name = "Emerson Davis",
+                    Email = "emerson.davis@example.com",
+                    Phone = "701-555-0105",
+                    AccessCardId = "SEED-MEMBER-005",
+                    CreatedAt = now,
+                    UserType = "Member",
+                    MembershipStatus = MemberMembershipStatus.Active,
+                    LinkedHouseholdId = null
+                },
+                new Member
+                {
+                    Name = "Finley Wilson",
+                    Email = "finley.wilson@example.com",
+                    Phone = "701-555-0106",
+                    AccessCardId = "SEED-MEMBER-006",
+                    CreatedAt = now,
+                    UserType = "Member",
+                    MembershipStatus = MemberMembershipStatus.Active,
+                    LinkedHouseholdId = null
+                },
+                new Member
+                {
+                    Name = "Gray Thompson",
+                    Email = "gray.thompson@example.com",
+                    Phone = "701-555-0107",
+                    AccessCardId = "SEED-MEMBER-007",
+                    CreatedAt = now,
+                    UserType = "Member",
+                    MembershipStatus = MemberMembershipStatus.Inactive,
+                    LinkedHouseholdId = null
+                },
+                new Member
+                {
+                    Name = "Harper Moore",
+                    Email = "harper.moore@example.com",
+                    Phone = "701-555-0108",
+                    AccessCardId = "SEED-MEMBER-008",
+                    CreatedAt = now,
+                    UserType = "Member",
+                    MembershipStatus = MemberMembershipStatus.Active,
+                    LinkedHouseholdId = null
+                },
+                new Member
+                {
+                    Name = "Indigo Martin",
+                    Email = "indigo.martin@example.com",
+                    Phone = "701-555-0109",
+                    AccessCardId = "SEED-MEMBER-009",
+                    CreatedAt = now,
+                    UserType = "Member",
+                    MembershipStatus = MemberMembershipStatus.Active,
+                    LinkedHouseholdId = null
+                },
+                new Member
+                {
+                    Name = "Jules Anderson",
+                    Email = "jules.anderson@example.com",
+                    Phone = "701-555-0110",
+                    AccessCardId = "SEED-MEMBER-010",
+                    CreatedAt = now,
+                    UserType = "Member",
+                    MembershipStatus = MemberMembershipStatus.Active,
+                    LinkedHouseholdId = null
+                },
+                new Member
+                {
+                    Name = "Kai Thomas",
+                    Email = "kai.thomas@example.com",
+                    Phone = "701-555-0111",
+                    AccessCardId = "SEED-MEMBER-011",
+                    CreatedAt = now,
+                    UserType = "Member",
+                    MembershipStatus = MemberMembershipStatus.Holding,
+                    LinkedHouseholdId = null
+                },
+                new Member
+                {
+                    Name = "Logan Jackson",
+                    Email = "logan.jackson@example.com",
+                    Phone = "701-555-0112",
+                    AccessCardId = "SEED-MEMBER-012",
+                    CreatedAt = now,
+                    UserType = "Member",
+                    MembershipStatus = MemberMembershipStatus.Active,
+                    LinkedHouseholdId = null
+                },
+                new Member
+                {
+                    Name = "Morgan White",
+                    Email = "morgan.white@example.com",
+                    Phone = "701-555-0113",
+                    AccessCardId = "SEED-MEMBER-013",
+                    CreatedAt = now,
+                    UserType = "Member",
+                    MembershipStatus = MemberMembershipStatus.Active,
+                    LinkedHouseholdId = null
+                });
+
+            context.Staff.AddRange(
+                new Staff
+                {
+                    Name = "Jamie Rivera",
+                    Email = "jamie.rivera@example.com",
+                    Phone = "701-555-0201",
+                    AccessCardId = "SEED-STAFF-001",
+                    CreatedAt = now,
+                    UserType = "Staff",
+                    Certification = "Certified Personal Trainer",
+                    Role = "Personal Trainer",
+                    Status = StaffStatus.Active
+                },
+                new Staff
+                {
+                    Name = "Noah Patel",
+                    Email = "noah.patel@example.com",
+                    Phone = "701-555-0202",
+                    AccessCardId = "SEED-STAFF-002",
+                    CreatedAt = now,
+                    UserType = "Staff",
+                    Certification = "Group Fitness Certification",
+                    Role = "Fitness Instructor",
+                    Status = StaffStatus.Active
+                },
+                new Staff
+                {
+                    Name = "Parker Nguyen",
+                    Email = "parker.nguyen@example.com",
+                    Phone = "701-555-0203",
+                    AccessCardId = "SEED-STAFF-003",
+                    CreatedAt = now,
+                    UserType = "Staff",
+                    Certification = "Facility Maintenance Certification",
+                    Role = "Maintenance Technician",
+                    Status = StaffStatus.Active
+                },
+                new Staff
+                {
+                    Name = "Quinn Brooks",
+                    Email = "quinn.brooks@example.com",
+                    Phone = "701-555-0204",
+                    AccessCardId = "SEED-STAFF-004",
+                    CreatedAt = now,
+                    UserType = "Staff",
+                    Certification = "First Aid and CPR",
+                    Role = "Front Desk Associate",
+                    Status = StaffStatus.OnLeave
+                });
+
+            context.Users.AddRange(
+                new User
+                {
+                    Name = "Riley Morgan",
+                    Email = "riley.morgan@example.com",
+                    Phone = "701-555-0301",
+                    AccessCardId = "SEED-USER-001",
+                    CreatedAt = now,
+                    UserType = "User"
+                });
+
+            context.SaveChanges();
+
+            var membersByEmail = context.Members.ToDictionary(member => member.Email);
+            var staffByEmail = context.Staff.ToDictionary(staff => staff.Email);
+
+            context.Households.AddRange(
+                new Household
+                {
+                    PrimaryGuardianId = membersByEmail["avery.johnson@example.com"].UserId,
+                    Address = "1450 Prairie Rose Drive, Fargo, ND 58102",
+                    EmergencyContactName = "Sam Johnson",
+                    EmergencyContactPhone = "701-555-0401",
+                    DependentMemberIds = new List<int>
+                    {
+                        membersByEmail["blake.smith@example.com"].UserId,
+                        membersByEmail["cameron.lee@example.com"].UserId
+                    }
+                },
+                new Household
+                {
+                    PrimaryGuardianId = membersByEmail["emerson.davis@example.com"].UserId,
+                    Address = "820 Oak Street, West Fargo, ND 58078",
+                    EmergencyContactName = "Robin Davis",
+                    EmergencyContactPhone = "701-555-0402",
+                    DependentMemberIds = new List<int>
+                    {
+                        membersByEmail["finley.wilson@example.com"].UserId,
+                        membersByEmail["gray.thompson@example.com"].UserId
+                    }
+                });
+            context.SaveChanges();
+
+            var households = context.Households.OrderBy(household => household.HouseholdId).ToList();
+            foreach (var member in new[]
+            {
+                membersByEmail["avery.johnson@example.com"],
+                membersByEmail["blake.smith@example.com"],
+                membersByEmail["cameron.lee@example.com"]
+            })
+            {
+                member.LinkedHouseholdId = households[0].HouseholdId;
+            }
+            foreach (var member in new[]
+            {
+                membersByEmail["emerson.davis@example.com"],
+                membersByEmail["finley.wilson@example.com"],
+                membersByEmail["gray.thompson@example.com"]
+            })
+            {
+                member.LinkedHouseholdId = households[1].HouseholdId;
+            }
+
+            context.Users.AddRange(
+                new HouseholdAccount
+                {
+                    Name = "Johnson Household Account",
+                    Email = "johnson.household@example.com",
+                    Phone = "701-555-0411",
+                    AccessCardId = "SEED-HOUSEHOLD-001",
+                    CreatedAt = now,
+                    UserType = "HouseholdAccount",
+                    HouseholdId = households[0].HouseholdId,
+                    PrimaryGuardianId = membersByEmail["avery.johnson@example.com"].UserId,
+                    AccountStatus = HouseholdAccountStatus.Active
+                },
+                new HouseholdAccount
+                {
+                    Name = "Davis Household Account",
+                    Email = "davis.household@example.com",
+                    Phone = "701-555-0412",
+                    AccessCardId = "SEED-HOUSEHOLD-002",
+                    CreatedAt = now,
+                    UserType = "HouseholdAccount",
+                    HouseholdId = households[1].HouseholdId,
+                    PrimaryGuardianId = membersByEmail["emerson.davis@example.com"].UserId,
+                    AccountStatus = HouseholdAccountStatus.Active
+                });
+
+            context.StaffSchedules.AddRange(
+                new StaffSchedule
+                {
+                    StaffId = staffByEmail["jamie.rivera@example.com"].UserId,
+                    AssignedRole = "Personal Trainer",
+                    LocationZone = "Training Floor"
+                },
+                new StaffSchedule
+                {
+                    StaffId = staffByEmail["noah.patel@example.com"].UserId,
+                    AssignedRole = "Fitness Instructor",
+                    LocationZone = "Studio A"
+                },
+                new StaffSchedule
+                {
+                    StaffId = staffByEmail["parker.nguyen@example.com"].UserId,
+                    AssignedRole = "Maintenance Technician",
+                    LocationZone = "Facility Operations"
+                },
+                new StaffSchedule
+                {
+                    StaffId = staffByEmail["quinn.brooks@example.com"].UserId,
+                    AssignedRole = "Front Desk Associate",
+                    LocationZone = "Reception"
+                });
+
+            context.Reservations.AddRange(
+                new Reservation
+                {
+                    MemberId = membersByEmail["avery.johnson@example.com"].UserId,
+                    ProgramSessionId = 1,
+                    ReservationDate = now.AddDays(-7),
+                    Status = ReservationStatus.Confirmed
+                },
+                new Reservation
+                {
+                    MemberId = membersByEmail["blake.smith@example.com"].UserId,
+                    ProgramSessionId = 1,
+                    ReservationDate = now.AddDays(-7),
+                    Status = ReservationStatus.Confirmed
+                },
+                new Reservation
+                {
+                    MemberId = membersByEmail["cameron.lee@example.com"].UserId,
+                    ProgramSessionId = 2,
+                    ReservationDate = now.AddDays(-6),
+                    Status = ReservationStatus.Waitlisted
+                },
+                new Reservation
+                {
+                    MemberId = membersByEmail["dakota.miller@example.com"].UserId,
+                    ProgramSessionId = 2,
+                    ReservationDate = now.AddDays(-6),
+                    Status = ReservationStatus.Cancelled
+                },
+                new Reservation
+                {
+                    MemberId = membersByEmail["emerson.davis@example.com"].UserId,
+                    ProgramSessionId = 3,
+                    ReservationDate = now.AddDays(-5),
+                    Status = ReservationStatus.Confirmed
+                },
+                new Reservation
+                {
+                    MemberId = membersByEmail["finley.wilson@example.com"].UserId,
+                    ProgramSessionId = 3,
+                    ReservationDate = now.AddDays(-5),
+                    Status = ReservationStatus.Confirmed
+                },
+                new Reservation
+                {
+                    MemberId = membersByEmail["harper.moore@example.com"].UserId,
+                    ProgramSessionId = 4,
+                    ReservationDate = now.AddDays(-4),
+                    Status = ReservationStatus.Waitlisted
+                },
+                new Reservation
+                {
+                    MemberId = membersByEmail["indigo.martin@example.com"].UserId,
+                    ProgramSessionId = 4,
+                    ReservationDate = now.AddDays(-4),
+                    Status = ReservationStatus.Confirmed
+                },
+                new Reservation
+                {
+                    MemberId = membersByEmail["jules.anderson@example.com"].UserId,
+                    ProgramSessionId = 5,
+                    ReservationDate = now.AddDays(-3),
+                    Status = ReservationStatus.Confirmed
+                },
+                new Reservation
+                {
+                    MemberId = membersByEmail["kai.thomas@example.com"].UserId,
+                    ProgramSessionId = 5,
+                    ReservationDate = now.AddDays(-3),
+                    Status = ReservationStatus.Cancelled
+                },
+                new Reservation
+                {
+                    MemberId = membersByEmail["logan.jackson@example.com"].UserId,
+                    ProgramSessionId = 6,
+                    ReservationDate = now.AddDays(-2),
+                    Status = ReservationStatus.Confirmed
+                },
+                new Reservation
+                {
+                    MemberId = membersByEmail["morgan.white@example.com"].UserId,
+                    ProgramSessionId = 6,
+                    ReservationDate = now.AddDays(-2),
+                    Status = ReservationStatus.Confirmed
+                });
+
+            context.BillingRecords.AddRange(
+                new BillingRecord
+                {
+                    MemberId = membersByEmail["avery.johnson@example.com"].UserId,
+                    Amount = 49.99m,
+                    Currency = "USD",
+                    Timestamp = now.AddDays(-30),
+                    PaymentToken = "seed-payment-token-001",
+                    PaymentStatus = BillingPaymentStatus.Paid,
+                    ReceiptUrl = "https://example.com/receipts/seed-001"
+                },
+                new BillingRecord
+                {
+                    MemberId = membersByEmail["blake.smith@example.com"].UserId,
+                    Amount = 29.99m,
+                    Currency = "USD",
+                    Timestamp = now.AddDays(-29),
+                    PaymentToken = "seed-payment-token-002",
+                    PaymentStatus = BillingPaymentStatus.Paid,
+                    ReceiptUrl = "https://example.com/receipts/seed-002"
+                },
+                new BillingRecord
+                {
+                    MemberId = membersByEmail["cameron.lee@example.com"].UserId,
+                    Amount = 19.99m,
+                    Currency = "USD",
+                    Timestamp = now.AddDays(-28),
+                    PaymentToken = "seed-payment-token-003",
+                    PaymentStatus = BillingPaymentStatus.Pending,
+                    ReceiptUrl = "https://example.com/receipts/seed-003"
+                },
+                new BillingRecord
+                {
+                    MemberId = membersByEmail["dakota.miller@example.com"].UserId,
+                    Amount = 49.99m,
+                    Currency = "USD",
+                    Timestamp = now.AddDays(-27),
+                    PaymentToken = "seed-payment-token-004",
+                    PaymentStatus = BillingPaymentStatus.Failed,
+                    ReceiptUrl = "https://example.com/receipts/seed-004"
+                },
+                new BillingRecord
+                {
+                    MemberId = membersByEmail["emerson.davis@example.com"].UserId,
+                    Amount = 69.99m,
+                    Currency = "USD",
+                    Timestamp = now.AddDays(-26),
+                    PaymentToken = "seed-payment-token-005",
+                    PaymentStatus = BillingPaymentStatus.Paid,
+                    ReceiptUrl = "https://example.com/receipts/seed-005"
+                },
+                new BillingRecord
+                {
+                    MemberId = membersByEmail["finley.wilson@example.com"].UserId,
+                    Amount = 29.99m,
+                    Currency = "USD",
+                    Timestamp = now.AddDays(-25),
+                    PaymentToken = "seed-payment-token-006",
+                    PaymentStatus = BillingPaymentStatus.Refunded,
+                    ReceiptUrl = "https://example.com/receipts/seed-006"
+                },
+                new BillingRecord
+                {
+                    MemberId = membersByEmail["gray.thompson@example.com"].UserId,
+                    Amount = 19.99m,
+                    Currency = "USD",
+                    Timestamp = now.AddDays(-24),
+                    PaymentToken = "seed-payment-token-007",
+                    PaymentStatus = BillingPaymentStatus.Paid,
+                    ReceiptUrl = "https://example.com/receipts/seed-007"
+                },
+                new BillingRecord
+                {
+                    MemberId = membersByEmail["harper.moore@example.com"].UserId,
+                    Amount = 49.99m,
+                    Currency = "USD",
+                    Timestamp = now.AddDays(-23),
+                    PaymentToken = "seed-payment-token-008",
+                    PaymentStatus = BillingPaymentStatus.Paid,
+                    ReceiptUrl = "https://example.com/receipts/seed-008"
+                },
+                new BillingRecord
+                {
+                    MemberId = membersByEmail["indigo.martin@example.com"].UserId,
+                    Amount = 29.99m,
+                    Currency = "USD",
+                    Timestamp = now.AddDays(-22),
+                    PaymentToken = "seed-payment-token-009",
+                    PaymentStatus = BillingPaymentStatus.Paid,
+                    ReceiptUrl = "https://example.com/receipts/seed-009"
+                },
+                new BillingRecord
+                {
+                    MemberId = membersByEmail["jules.anderson@example.com"].UserId,
+                    Amount = 69.99m,
+                    Currency = "USD",
+                    Timestamp = now.AddDays(-21),
+                    PaymentToken = "seed-payment-token-010",
+                    PaymentStatus = BillingPaymentStatus.Pending,
+                    ReceiptUrl = "https://example.com/receipts/seed-010"
+                },
+                new BillingRecord
+                {
+                    MemberId = membersByEmail["kai.thomas@example.com"].UserId,
+                    Amount = 49.99m,
+                    Currency = "USD",
+                    Timestamp = now.AddDays(-20),
+                    PaymentToken = "seed-payment-token-011",
+                    PaymentStatus = BillingPaymentStatus.Paid,
+                    ReceiptUrl = "https://example.com/receipts/seed-011"
+                },
+                new BillingRecord
+                {
+                    MemberId = membersByEmail["logan.jackson@example.com"].UserId,
+                    Amount = 19.99m,
+                    Currency = "USD",
+                    Timestamp = now.AddDays(-19),
+                    PaymentToken = "seed-payment-token-012",
+                    PaymentStatus = BillingPaymentStatus.Paid,
+                    ReceiptUrl = "https://example.com/receipts/seed-012"
+                });
+
+            context.AttendanceLogs.AddRange(
+                new AttendanceLog
+                {
+                    ParticipantId = membersByEmail["avery.johnson@example.com"].UserId,
+                    SessionId = 1,
+                    CheckInTimestamp = now.AddDays(-7),
+                    EntryMethod = "Access Card",
+                    Status = AttendanceStatus.Present
+                },
+                new AttendanceLog
+                {
+                    ParticipantId = membersByEmail["blake.smith@example.com"].UserId,
+                    SessionId = 1,
+                    CheckInTimestamp = now.AddDays(-7).AddMinutes(5),
+                    EntryMethod = "Front Desk",
+                    Status = AttendanceStatus.Late
+                },
+                new AttendanceLog
+                {
+                    ParticipantId = membersByEmail["cameron.lee@example.com"].UserId,
+                    SessionId = 2,
+                    CheckInTimestamp = now.AddDays(-6),
+                    EntryMethod = "Access Card",
+                    Status = AttendanceStatus.Present
+                },
+                new AttendanceLog
+                {
+                    ParticipantId = membersByEmail["dakota.miller@example.com"].UserId,
+                    SessionId = 2,
+                    CheckInTimestamp = now.AddDays(-6).AddMinutes(10),
+                    EntryMethod = "Front Desk",
+                    Status = AttendanceStatus.Absent
+                },
+                new AttendanceLog
+                {
+                    ParticipantId = membersByEmail["emerson.davis@example.com"].UserId,
+                    SessionId = 3,
+                    CheckInTimestamp = now.AddDays(-5),
+                    EntryMethod = "Access Card",
+                    Status = AttendanceStatus.Present
+                },
+                new AttendanceLog
+                {
+                    ParticipantId = membersByEmail["finley.wilson@example.com"].UserId,
+                    SessionId = 3,
+                    CheckInTimestamp = now.AddDays(-5).AddMinutes(3),
+                    EntryMethod = "Access Card",
+                    Status = AttendanceStatus.Late
+                },
+                new AttendanceLog
+                {
+                    ParticipantId = membersByEmail["harper.moore@example.com"].UserId,
+                    SessionId = 4,
+                    CheckInTimestamp = now.AddDays(-4),
+                    EntryMethod = "Front Desk",
+                    Status = AttendanceStatus.Present
+                },
+                new AttendanceLog
+                {
+                    ParticipantId = membersByEmail["indigo.martin@example.com"].UserId,
+                    SessionId = 4,
+                    CheckInTimestamp = now.AddDays(-4).AddMinutes(15),
+                    EntryMethod = "Access Card",
+                    Status = AttendanceStatus.NoShow
+                },
+                new AttendanceLog
+                {
+                    ParticipantId = membersByEmail["jules.anderson@example.com"].UserId,
+                    SessionId = 5,
+                    CheckInTimestamp = now.AddDays(-3),
+                    EntryMethod = "Access Card",
+                    Status = AttendanceStatus.Present
+                },
+                new AttendanceLog
+                {
+                    ParticipantId = membersByEmail["morgan.white@example.com"].UserId,
+                    SessionId = 6,
+                    CheckInTimestamp = now.AddDays(-2),
+                    EntryMethod = "Front Desk",
+                    Status = AttendanceStatus.Present
+                });
+
+            context.MaintenanceTickets.AddRange(
+                new MaintenanceTicket
+                {
+                    EquipmentId = 1,
+                    ReportedByStaffId = staffByEmail["noah.patel@example.com"].UserId,
+                    Location = "Studio A",
+                    IssueDescription = "Stationary bike requires routine maintenance.",
+                    AssignedTechnicianId = staffByEmail["parker.nguyen@example.com"].UserId,
+                    Priority = MaintenancePriority.Normal,
+                    Status = MaintenanceTicketStatus.Open,
+                    DateReported = now.AddDays(-2)
+                },
+                new MaintenanceTicket
+                {
+                    EquipmentId = 2,
+                    ReportedByStaffId = staffByEmail["jamie.rivera@example.com"].UserId,
+                    Location = "Training Floor",
+                    IssueDescription = "Treadmill console display is intermittently unresponsive.",
+                    AssignedTechnicianId = staffByEmail["parker.nguyen@example.com"].UserId,
+                    Priority = MaintenancePriority.High,
+                    Status = MaintenanceTicketStatus.InProgress,
+                    DateReported = now.AddDays(-5)
+                },
+                new MaintenanceTicket
+                {
+                    EquipmentId = 3,
+                    ReportedByStaffId = staffByEmail["quinn.brooks@example.com"].UserId,
+                    Location = "Reception",
+                    IssueDescription = "Water fountain filter is due for replacement.",
+                    AssignedTechnicianId = staffByEmail["parker.nguyen@example.com"].UserId,
+                    Priority = MaintenancePriority.Low,
+                    Status = MaintenanceTicketStatus.Resolved,
+                    DateReported = now.AddDays(-10)
+                },
+                new MaintenanceTicket
+                {
+                    EquipmentId = 4,
+                    ReportedByStaffId = staffByEmail["noah.patel@example.com"].UserId,
+                    Location = "Studio B",
+                    IssueDescription = "One wall-mounted speaker is producing distorted audio.",
+                    AssignedTechnicianId = staffByEmail["parker.nguyen@example.com"].UserId,
+                    Priority = MaintenancePriority.Urgent,
+                    Status = MaintenanceTicketStatus.Open,
+                    DateReported = now.AddDays(-1)
+                });
+
+            context.PolicyConsents.AddRange(
+                new PolicyConsent
+                {
+                    MemberId = membersByEmail["avery.johnson@example.com"].UserId,
+                    DocumentType = "Facility Waiver",
+                    Version = "1.0",
+                    SignedTimestamp = now.AddDays(-30),
+                    DigitalSignatureToken = "seed-signature-001"
+                },
+                new PolicyConsent
+                {
+                    MemberId = membersByEmail["blake.smith@example.com"].UserId,
+                    DocumentType = "Facility Waiver",
+                    Version = "1.0",
+                    SignedTimestamp = now.AddDays(-29),
+                    DigitalSignatureToken = "seed-signature-002"
+                },
+                new PolicyConsent
+                {
+                    MemberId = membersByEmail["cameron.lee@example.com"].UserId,
+                    DocumentType = "Youth Participation Consent",
+                    Version = "2.1",
+                    SignedTimestamp = now.AddDays(-28),
+                    DigitalSignatureToken = "seed-signature-003"
+                },
+                new PolicyConsent
+                {
+                    MemberId = membersByEmail["dakota.miller@example.com"].UserId,
+                    DocumentType = "Facility Waiver",
+                    Version = "1.0",
+                    SignedTimestamp = now.AddDays(-27),
+                    DigitalSignatureToken = "seed-signature-004"
+                },
+                new PolicyConsent
+                {
+                    MemberId = membersByEmail["emerson.davis@example.com"].UserId,
+                    DocumentType = "Facility Waiver",
+                    Version = "1.0",
+                    SignedTimestamp = now.AddDays(-26),
+                    DigitalSignatureToken = "seed-signature-005"
+                },
+                new PolicyConsent
+                {
+                    MemberId = membersByEmail["finley.wilson@example.com"].UserId,
+                    DocumentType = "Youth Participation Consent",
+                    Version = "2.1",
+                    SignedTimestamp = now.AddDays(-25),
+                    DigitalSignatureToken = "seed-signature-006"
+                },
+                new PolicyConsent
+                {
+                    MemberId = membersByEmail["gray.thompson@example.com"].UserId,
+                    DocumentType = "Facility Waiver",
+                    Version = "1.0",
+                    SignedTimestamp = now.AddDays(-24),
+                    DigitalSignatureToken = "seed-signature-007"
+                },
+                new PolicyConsent
+                {
+                    MemberId = membersByEmail["harper.moore@example.com"].UserId,
+                    DocumentType = "Facility Waiver",
+                    Version = "1.0",
+                    SignedTimestamp = now.AddDays(-23),
+                    DigitalSignatureToken = "seed-signature-008"
+                },
+                new PolicyConsent
+                {
+                    MemberId = membersByEmail["indigo.martin@example.com"].UserId,
+                    DocumentType = "Facility Waiver",
+                    Version = "1.0",
+                    SignedTimestamp = now.AddDays(-22),
+                    DigitalSignatureToken = "seed-signature-009"
+                },
+                new PolicyConsent
+                {
+                    MemberId = membersByEmail["jules.anderson@example.com"].UserId,
+                    DocumentType = "Personal Training Agreement",
+                    Version = "1.2",
+                    SignedTimestamp = now.AddDays(-21),
+                    DigitalSignatureToken = "seed-signature-010"
+                },
+                new PolicyConsent
+                {
+                    MemberId = membersByEmail["kai.thomas@example.com"].UserId,
+                    DocumentType = "Facility Waiver",
+                    Version = "1.0",
+                    SignedTimestamp = now.AddDays(-20),
+                    DigitalSignatureToken = "seed-signature-011"
+                },
+                new PolicyConsent
+                {
+                    MemberId = membersByEmail["logan.jackson@example.com"].UserId,
+                    DocumentType = "Facility Waiver",
+                    Version = "1.0",
+                    SignedTimestamp = now.AddDays(-19),
+                    DigitalSignatureToken = "seed-signature-012"
+                },
+                new PolicyConsent
+                {
+                    MemberId = membersByEmail["morgan.white@example.com"].UserId,
+                    DocumentType = "Facility Waiver",
+                    Version = "1.0",
+                    SignedTimestamp = now.AddDays(-18),
+                    DigitalSignatureToken = "seed-signature-013"
+                });
+
+            context.SaveChanges();
+            transaction.Commit();
+        }
+    }
+}

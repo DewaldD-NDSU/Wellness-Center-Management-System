@@ -1,0 +1,33 @@
+﻿using System.ComponentModel.DataAnnotations;
+
+namespace Wellness_Center_Management_System.Models
+{
+    public class HouseholdAccount : User
+    {
+        [Range(1, int.MaxValue)]
+        public int HouseholdId { get; set; }
+
+        [Range(1, int.MaxValue)]
+        public int PrimaryGuardianId { get; set; }
+
+        [Required]
+        public HouseholdAccountStatus AccountStatus { get; set; } = HouseholdAccountStatus.Active;
+
+        public void UpdateGuardian(int guardianId)
+        {
+            PrimaryGuardianId = guardianId;
+        }
+
+        public void DeactivateHousehold()
+        {
+            AccountStatus = HouseholdAccountStatus.Inactive;
+        }
+    }
+
+    public enum HouseholdAccountStatus
+    {
+        Active,
+        Inactive,
+        Suspended
+    }
+}

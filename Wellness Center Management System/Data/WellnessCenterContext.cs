@@ -1,0 +1,38 @@
+using Microsoft.EntityFrameworkCore;
+using Wellness_Center_Management_System.Models;
+
+namespace Wellness_Center_Management_System.Data
+{
+    public class WellnessCenterContext : DbContext
+    {
+        public WellnessCenterContext(DbContextOptions<WellnessCenterContext> options) 
+            : base(options)
+        {
+        }
+
+        public DbSet<User> Users { get; set; }
+        public DbSet<Member> Members { get; set; }
+        public DbSet<Staff> Staff { get; set; }
+        public DbSet<HouseholdAccount> HouseholdAccounts { get; set; }
+
+        public DbSet<StaffSchedule> StaffSchedules { get; set; }
+        public DbSet<Reservation> Reservations { get; set; }
+        public DbSet<BillingRecord> BillingRecords { get; set; }
+        public DbSet<AttendanceLog> AttendanceLogs { get; set; }
+        public DbSet<MaintenanceTicket> MaintenanceTickets { get; set; }
+        public DbSet<PolicyConsent> PolicyConsents { get; set; }
+        public DbSet<Household> Households { get; set; }
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            base.OnModelCreating(modelBuilder);
+
+            // Configure TPH (Table-Per-Hierarchy) inheritance
+            modelBuilder.Entity<User>()
+                .HasDiscriminator<string>("UserType")
+                .HasValue<Member>("Member")
+                .HasValue<Staff>("Staff")
+                .HasValue<HouseholdAccount>("HouseholdAccount");
+        }
+    }
+}
