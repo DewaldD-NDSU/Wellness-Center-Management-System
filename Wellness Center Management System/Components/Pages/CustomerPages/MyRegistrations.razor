@@ -1,0 +1,128 @@
+﻿@page "/my-registrations"
+
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<h1>My Registrations</h1>
+
+<p>View the programs and sessions you have registered for.</p>
+
+@if (isLoading)
+{
+    <p>Loading your registrations...</p>
+}
+else if (!string.IsNullOrEmpty(errorMessage))
+{
+    <p class="text-danger">@errorMessage</p>
+}
+else if (registrations.Count == 0)
+{
+    <p>You do not have any registrations yet.</p>
+}
+else
+{
+    @foreach (var registration in registrations)
+    {
+        <div class="card mb-3 p-3">
+            <h4>@registration.ServiceName</h4>
+
+            <p>@registration.Description</p>
+
+            <p>
+                <strong>Date:</strong>
+                @registration.StartTime.ToString("MMMM d, yyyy")
+            </p>
+
+            <p>
+                <strong>Time:</strong>
+                @registration.StartTime.ToString("h:mm tt")
+                -
+                @registration.EndTime.ToString("h:mm tt")
+            </p>
+
+            <p>
+                <strong>Location:</strong>
+                @registration.RoomLocation
+            </p>
+
+            <p>
+                <strong>Reservation Status:</strong>
+                @registration.Status
+            </p>
+        </div>
+    }
+}
+
+@code {
+    private List<RegistrationViewModel> registrations = new();
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var authState =
+                await AuthenticationStateProvider.GetAuthenticationStateAsync();
+
+            var user = authState.User;
+
+            var userIdValue =
+                user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            if (!int.TryParse(userIdValue, out var userId))
+            {
+                errorMessage = "Unable to identify your account.";
+                return;
+            }
+
+            using var context = DbFactory.CreateDbContext();
+
+            registrations = await (
+                from r in context.Reservations.AsNoTracking()
+                join ps in context.ProgramSessions.AsNoTracking()
+                    on r.ProgramSessionId equals ps.SessionId
+                join service in context.ServiceCatalogs.AsNoTracking()
+                    on ps.ServiceId equals service.ServiceId
+                where r.MemberId == userId
+                orderby ps.StartTime
+                select new RegistrationViewModel
+                {
+                    ReservationId = r.ReservationId,
+                    ServiceName = service.ServiceName,
+                    Description = service.Description,
+                    StartTime = ps.StartTime,
+                    EndTime = ps.EndTime,
+                    RoomLocation = ps.RoomLocation,
+                    Status = r.Status
+                }
+            ).ToListAsync();
+        }
+        catch (Exception)
+        {
+            errorMessage = "There was a problem loading your registrations.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private class RegistrationViewModel
+    {
+        public int ReservationId { get; set; }
+        public string ServiceName { get; set; } = string.Empty;
+        public string Description { get; set; } = string.Empty;
+        public DateTime StartTime { get; set; }
+        public DateTime EndTime { get; set; }
+        public string RoomLocation { get; set; } = string.Empty;
+        public ReservationStatus Status { get; set; }
+    }
+}

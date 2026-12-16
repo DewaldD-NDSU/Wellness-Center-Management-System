@@ -1,0 +1,370 @@
+﻿@page "/classes"
+
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Available Classes</PageTitle>
+
+<div class="container mt-4">
+
+    <h1>Available Classes</h1>
+
+    <p>Browse fitness classes and programs offered by the Wellness Center.</p>
+
+    @if (isLoading)
+    {
+        <p>Loading available classes...</p>
+    }
+    else if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <p class="text-danger">@errorMessage</p>
+    }
+    else if (classes.Count == 0)
+    {
+        <p>There are currently no classes available.</p>
+    }
+    else
+    {
+        <div class="row">
+            @foreach (var fitnessClass in classes)
+            {
+                <div class="col-md-6 col-lg-4 mb-4">
+
+                    <div class="card h-100 shadow-sm">
+                        <div class="card-body">
+
+                            <h4 class="card-title">
+                                @fitnessClass.ServiceName
+                            </h4>
+
+                            <p>@fitnessClass.Description</p>
+
+                            <p>
+                                <strong>Price:</strong>
+                                @fitnessClass.Price.ToString("C")
+                            </p>
+
+                            <p>
+                                <strong>Age Requirements:</strong>
+                                @fitnessClass.AgeMin - @fitnessClass.AgeMax
+                            </p>
+
+                            <p>
+                                <strong>Membership Tier Required:</strong>
+                                @fitnessClass.PrerequisiteTier
+                            </p>
+
+                            @if (!fitnessClass.IsAvailable)
+                            {
+                                <span class="badge bg-danger">
+                                    Service Unavailable
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-success">
+                                    Available Service
+                                </span>
+                            }
+
+                            <hr />
+
+                            <h5>Upcoming Sessions</h5>
+
+                            @if (fitnessClass.Sessions.Count == 0)
+                            {
+                                <p>No upcoming sessions scheduled.</p>
+                            }
+                            else
+                            {
+                                @foreach (var session in fitnessClass.Sessions)
+                                {
+                                    <div class="border rounded p-3 mb-3">
+
+                                        <p>
+                                            <strong>Date:</strong>
+                                            @session.StartTime.ToString("MMMM d, yyyy")
+                                        </p>
+
+                                        <p>
+                                            <strong>Time:</strong>
+                                            @session.StartTime.ToString("h:mm tt")
+                                            -
+                                            @session.EndTime.ToString("h:mm tt")
+                                        </p>
+
+                                        <p>
+                                            <strong>Location:</strong>
+                                            @session.RoomLocation
+                                        </p>
+
+                                        <p>
+                                            <strong>Available Spots:</strong>
+                                            @session.AvailableSpots
+                                        </p>
+
+                                        @if (!fitnessClass.IsAvailable)
+                                        {
+                                            <span class="badge bg-danger">
+                                                Registration Unavailable
+                                            </span>
+                                        }
+                                        else if (session.AvailableSpots <= 0)
+                                        {
+                                            <span class="badge bg-warning text-dark">
+                                                Session Full
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-success">
+                                                Spots Available
+                                            </span>
+
+                                            <button class="btn btn-primary w-100 mt-2"
+                                                    disabled="@registeringSessions.Contains(session.SessionId)"
+                                                    @onclick="() => RegisterForSession(session.SessionId)">
+
+                                                @(registeringSessions.Contains(session.SessionId)
+                                                    ? "Registering..."
+                                                    : "Register")
+                                            </button>
+                                        }
+
+                                        @if (registrationMessages.TryGetValue(
+                                            session.SessionId, out var message))
+                                        {
+                                            <p class="mt-2 mb-0">@message</p>
+                                        }
+
+                                    </div>
+                                }
+                            }
+
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+
+</div>
+
+@code {
+    private List<ServiceViewModel> classes = new();
+
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    private HashSet<int> registeringSessions = new();
+    private Dictionary<int, string> registrationMessages = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            using var context = DbFactory.CreateDbContext();
+
+            var currentTime = DateTime.Now;
+
+            var services = await context.ServiceCatalogs
+                .AsNoTracking()
+                .ToListAsync();
+
+            var sessions = await context.ProgramSessions
+                .AsNoTracking()
+                .Where(s => s.StartTime >= currentTime)
+                .OrderBy(s => s.StartTime)
+                .ToListAsync();
+
+            classes = services.Select(service => new ServiceViewModel
+            {
+                ServiceId = service.ServiceId,
+                ServiceName = service.ServiceName,
+                Description = service.Description,
+                Price = service.Price,
+                AgeMin = service.AgeMin,
+                AgeMax = service.AgeMax,
+                PrerequisiteTier = service.PrerequisiteTier,
+                IsAvailable = service.IsAvailable,
+
+                Sessions = sessions
+                    .Where(s => s.ServiceId == service.ServiceId)
+                    .Select(s => new SessionViewModel
+                    {
+                        SessionId = s.SessionId,
+                        StartTime = s.StartTime,
+                        EndTime = s.EndTime,
+                        RoomLocation = s.RoomLocation,
+                        AvailableSpots = Math.Max(
+                            0, s.MaxCapacity - s.ReservedCount)
+                    })
+                    .ToList()
+
+            }).ToList();
+        }
+        catch (Exception)
+        {
+            errorMessage = "There was a problem loading available classes.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task RegisterForSession(int sessionId)
+    {
+        if (!registeringSessions.Add(sessionId))
+        {
+            return;
+        }
+
+        registrationMessages.Remove(sessionId);
+
+        try
+        {
+            var authState =
+                await AuthenticationStateProvider.GetAuthenticationStateAsync();
+
+            var user = authState.User;
+
+            var userIdValue =
+                user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            if (!int.TryParse(userIdValue, out var userId) || userId <= 0)
+            {
+                registrationMessages[sessionId] =
+                    "Please log in before registering for a class.";
+
+                return;
+            }
+
+            using var context = DbFactory.CreateDbContext();
+
+            await using var transaction =
+                await context.Database.BeginTransactionAsync();
+
+            var session = await context.ProgramSessions
+                .FirstOrDefaultAsync(s => s.SessionId == sessionId);
+
+            if (session == null)
+            {
+                registrationMessages[sessionId] =
+                    "This session could not be found.";
+
+                return;
+            }
+
+            if (session.StartTime <= DateTime.Now)
+            {
+                registrationMessages[sessionId] =
+                    "Registration is closed for this session.";
+
+                return;
+            }
+
+            var service = await context.ServiceCatalogs
+                .AsNoTracking()
+                .FirstOrDefaultAsync(s => s.ServiceId == session.ServiceId);
+
+            if (service == null || !service.IsAvailable)
+            {
+                registrationMessages[sessionId] =
+                    "This service is currently unavailable.";
+
+                return;
+            }
+
+            var existingReservation = await context.Reservations
+                .AnyAsync(r =>
+                    r.MemberId == userId &&
+                    r.ProgramSessionId == sessionId &&
+                    (r.Status == ReservationStatus.Confirmed ||
+                     r.Status == ReservationStatus.Waitlisted));
+
+            if (existingReservation)
+            {
+                registrationMessages[sessionId] =
+                    "You are already registered for this session.";
+
+                return;
+            }
+
+            if (!session.CheckCapacity())
+            {
+                registrationMessages[sessionId] =
+                    "Sorry, this session is full.";
+
+                return;
+            }
+
+            var reservation = new Reservation
+            {
+                MemberId = userId,
+                ProgramSessionId = sessionId,
+                ReservationDate = DateTime.UtcNow,
+                Status = ReservationStatus.Confirmed
+            };
+
+            context.Reservations.Add(reservation);
+
+            session.ReservedCount++;
+
+            await context.SaveChangesAsync();
+
+            await transaction.CommitAsync();
+
+            var localSession = classes
+                .SelectMany(c => c.Sessions)
+                .FirstOrDefault(s => s.SessionId == sessionId);
+
+            if (localSession != null)
+            {
+                localSession.AvailableSpots =
+                    Math.Max(0, localSession.AvailableSpots - 1);
+            }
+
+            registrationMessages[sessionId] =
+                "Successfully registered! You can view your registration under My Registrations.";
+        }
+        catch (Exception)
+        {
+            registrationMessages[sessionId] =
+                "There was a problem registering for this session. Please try again.";
+        }
+        finally
+        {
+            registeringSessions.Remove(sessionId);
+        }
+    }
+
+    private class ServiceViewModel
+    {
+        public int ServiceId { get; set; }
+        public string ServiceName { get; set; } = string.Empty;
+        public string Description { get; set; } = string.Empty;
+        public decimal Price { get; set; }
+        public int AgeMin { get; set; }
+        public int AgeMax { get; set; }
+        public int PrerequisiteTier { get; set; }
+        public bool IsAvailable { get; set; }
+
+        public List<SessionViewModel> Sessions { get; set; } = new();
+    }
+
+    private class SessionViewModel
+    {
+        public int SessionId { get; set; }
+        public DateTime StartTime { get; set; }
+        public DateTime EndTime { get; set; }
+        public string RoomLocation { get; set; } = string.Empty;
+        public int AvailableSpots { get; set; }
+    }
+}
