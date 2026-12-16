@@ -31,6 +31,27 @@
     }
     else
     {
+        @if (currentMember is null)
+        {
+            <div class="alert alert-info">
+                Log in with a member account to view your service eligibility
+                and register for classes.
+            </div>
+        }
+        else
+        {
+            <div class="alert alert-info">
+                <strong>Your membership:</strong>
+                @(currentMember.MembershipPlan?.PlanName ?? "No membership plan selected")
+                <br />
+                <strong>Your age:</strong>
+                @(memberAge?.ToString() ?? "Unavailable")
+                <br />
+                <strong>Membership status:</strong>
+                @currentMember.MembershipStatus
+            </div>
+        }
+
         <div class="row">
             @foreach (var fitnessClass in classes)
             {
@@ -60,17 +81,44 @@
                                 @fitnessClass.PrerequisiteTier
                             </p>
 
+                            <hr />
+
+                            <h5>Service Eligibility</h5>
+
                             @if (!fitnessClass.IsAvailable)
                             {
                                 <span class="badge bg-danger">
                                     Service Unavailable
                                 </span>
                             }
-                            else
+                            else if (currentMember is null)
+                            {
+                                <span class="badge bg-secondary">
+                                    Member Login Required
+                                </span>
+                            }
+                            else if (fitnessClass.IsEligible)
                             {
                                 <span class="badge bg-success">
-                                    Available Service
+                                    Eligible
                                 </span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-danger">
+                                    Not Eligible
+                                </span>
+                            }
+
+                            @if (currentMember is not null &&
+                                 fitnessClass.EligibilityReasons.Count > 0)
+                            {
+                                <ul class="mt-2">
+                                    @foreach (var reason in fitnessClass.EligibilityReasons)
+                                    {
+                                        <li class="text-danger">@reason</li>
+                                    }
+                                </ul>
                             }
 
                             <hr />
@@ -113,6 +161,12 @@
                                         {
                                             <span class="badge bg-danger">
                                                 Registration Unavailable
+                                            </span>
+                                        }
+                                        else if (!fitnessClass.IsEligible)
+                                        {
+                                            <span class="badge bg-danger">
+                                                You are not eligible
                                             </span>
                                         }
                                         else if (session.AvailableSpots <= 0)
@@ -159,6 +213,9 @@
 @code {
     private List<ServiceViewModel> classes = new();
 
+    private Member? currentMember;
+    private int? memberAge;
+
     private bool isLoading = true;
     private string? errorMessage;
 
@@ -169,7 +226,26 @@
     {
         try
         {
-            using var context = DbFactory.CreateDbContext();
+            await using var context = await DbFactory.CreateDbContextAsync();
+
+            var authState =
+                await AuthenticationStateProvider.GetAuthenticationStateAsync();
+
+            var userIdValue =
+                authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            if (int.TryParse(userIdValue, out var userId))
+            {
+                currentMember = await context.Members
+                    .AsNoTracking()
+                    .Include(m => m.MembershipPlan)
+                    .FirstOrDefaultAsync(m => m.UserId == userId);
+
+                if (currentMember is not null)
+                {
+                    memberAge = CalculateAge(currentMember.DateOfBirth);
+                }
+            }
 
             var currentTime = DateTime.Now;
 
@@ -183,30 +259,36 @@
                 .OrderBy(s => s.StartTime)
                 .ToListAsync();
 
-            classes = services.Select(service => new ServiceViewModel
+            classes = services.Select(service =>
             {
-                ServiceId = service.ServiceId,
-                ServiceName = service.ServiceName,
-                Description = service.Description,
-                Price = service.Price,
-                AgeMin = service.AgeMin,
-                AgeMax = service.AgeMax,
-                PrerequisiteTier = service.PrerequisiteTier,
-                IsAvailable = service.IsAvailable,
+                var viewModel = new ServiceViewModel
+                {
+                    ServiceId = service.ServiceId,
+                    ServiceName = service.ServiceName,
+                    Description = service.Description,
+                    Price = service.Price,
+                    AgeMin = service.AgeMin,
+                    AgeMax = service.AgeMax,
+                    PrerequisiteTier = service.PrerequisiteTier,
+                    IsAvailable = service.IsAvailable,
 
-                Sessions = sessions
-                    .Where(s => s.ServiceId == service.ServiceId)
-                    .Select(s => new SessionViewModel
-                    {
-                        SessionId = s.SessionId,
-                        StartTime = s.StartTime,
-                        EndTime = s.EndTime,
-                        RoomLocation = s.RoomLocation,
-                        AvailableSpots = Math.Max(
-                            0, s.MaxCapacity - s.ReservedCount)
-                    })
-                    .ToList()
+                    Sessions = sessions
+                        .Where(s => s.ServiceId == service.ServiceId)
+                        .Select(s => new SessionViewModel
+                        {
+                            SessionId = s.SessionId,
+                            StartTime = s.StartTime,
+                            EndTime = s.EndTime,
+                            RoomLocation = s.RoomLocation,
+                            AvailableSpots = Math.Max(
+                                0, s.MaxCapacity - s.ReservedCount)
+                        })
+                        .ToList()
+                };
 
+                EvaluateEligibility(viewModel);
+
+                return viewModel;
             }).ToList();
         }
         catch (Exception)
@@ -217,6 +299,75 @@
         {
             isLoading = false;
         }
+    }
+
+    private static int CalculateAge(DateTime dateOfBirth)
+    {
+        var today = DateTime.Today;
+        var age = today.Year - dateOfBirth.Year;
+
+        if (dateOfBirth.Date > today.AddYears(-age))
+        {
+            age--;
+        }
+
+        return age;
+    }
+
+    private void EvaluateEligibility(ServiceViewModel service)
+    {
+        service.EligibilityReasons.Clear();
+
+        if (currentMember is null)
+        {
+            service.IsEligible = false;
+            return;
+        }
+
+        if (!service.IsAvailable)
+        {
+            service.EligibilityReasons.Add(
+                "This service is currently unavailable.");
+        }
+
+        if (currentMember.MembershipStatus != MemberMembershipStatus.Active)
+        {
+            service.EligibilityReasons.Add(
+                "Your membership is not active.");
+        }
+
+        if (currentMember.MembershipPlan is null)
+        {
+            service.EligibilityReasons.Add(
+                "You must select a membership plan.");
+        }
+        else if (currentMember.MembershipPlan.TierLevel <
+                 service.PrerequisiteTier)
+        {
+            service.EligibilityReasons.Add(
+                $"Your membership tier is too low. This service requires tier {service.PrerequisiteTier}.");
+        }
+
+        if (memberAge is null)
+        {
+            service.EligibilityReasons.Add(
+                "Your date of birth is unavailable.");
+        }
+        else if (memberAge < service.AgeMin ||
+                 memberAge > service.AgeMax)
+        {
+            service.EligibilityReasons.Add(
+                $"This service requires an age between {service.AgeMin} and {service.AgeMax}.");
+        }
+
+        service.IsEligible =
+            service.IsAvailable &&
+            currentMember.MembershipStatus == MemberMembershipStatus.Active &&
+            currentMember.MembershipPlan is not null &&
+            currentMember.MembershipPlan.TierLevel >= service.PrerequisiteTier &&
+            memberAge.HasValue &&
+            memberAge.Value >= service.AgeMin &&
+            memberAge.Value <= service.AgeMax;
     }
 
     private async Task RegisterForSession(int sessionId)
@@ -233,10 +384,8 @@
             var authState =
                 await AuthenticationStateProvider.GetAuthenticationStateAsync();
 
-            var user = authState.User;
-
             var userIdValue =
-                user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
 
             if (!int.TryParse(userIdValue, out var userId) || userId <= 0)
             {
@@ -246,15 +395,27 @@
                 return;
             }
 
-            using var context = DbFactory.CreateDbContext();
+            await using var context = await DbFactory.CreateDbContextAsync();
 
             await using var transaction =
                 await context.Database.BeginTransactionAsync();
 
+            var member = await context.Members
+                .Include(m => m.MembershipPlan)
+                .FirstOrDefaultAsync(m => m.UserId == userId);
+
+            if (member is null)
+            {
+                registrationMessages[sessionId] =
+                    "A member account is required to register.";
+
+                return;
+            }
+
             var session = await context.ProgramSessions
                 .FirstOrDefaultAsync(s => s.SessionId == sessionId);
 
-            if (session == null)
+            if (session is null)
             {
                 registrationMessages[sessionId] =
                     "This session could not be found.";
@@ -274,10 +435,37 @@
                 .AsNoTracking()
                 .FirstOrDefaultAsync(s => s.ServiceId == session.ServiceId);
 
-            if (service == null || !service.IsAvailable)
+            if (service is null)
             {
                 registrationMessages[sessionId] =
-                    "This service is currently unavailable.";
+                    "This service could not be found.";
+
+                return;
+            }
+
+            if (member.MembershipStatus != MemberMembershipStatus.Active)
+            {
+                registrationMessages[sessionId] =
+                    "Your membership must be active to register.";
+
+                return;
+            }
+
+            if (member.MembershipPlan is null)
+            {
+                registrationMessages[sessionId] =
+                    "Please select a membership plan before registering.";
+
+                return;
+            }
+
+            var age = CalculateAge(member.DateOfBirth);
+
+            if (!service.FilterByEligibility(
+                age, member.MembershipPlan.TierLevel))
+            {
+                registrationMessages[sessionId] =
+                    "You do not meet the age, membership tier, or service availability requirements.";
 
                 return;
             }
@@ -325,14 +513,14 @@
                 .SelectMany(c => c.Sessions)
                 .FirstOrDefault(s => s.SessionId == sessionId);
 
-            if (localSession != null)
+            if (localSession is not null)
             {
                 localSession.AvailableSpots =
                     Math.Max(0, localSession.AvailableSpots - 1);
             }
 
             registrationMessages[sessionId] =
-                "Successfully registered! You can view your registration under My Registrations.";
+                "Successfully registered! You can view your reservation under My Reservations.";
         }
         catch (Exception)
         {
@@ -355,6 +543,9 @@
         public int AgeMax { get; set; }
         public int PrerequisiteTier { get; set; }
         public bool IsAvailable { get; set; }
+        public bool IsEligible { get; set; }
+
+        public List<string> EligibilityReasons { get; set; } = new();
 
         public List<SessionViewModel> Sessions { get; set; } = new();
     }

@@ -329,6 +329,10 @@ namespace Wellness_Center_Management_System.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<string>("ProviderQualifications")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<string>("ServiceName")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -433,6 +437,9 @@ namespace Wellness_Center_Management_System.Migrations
             modelBuilder.Entity("Wellness_Center_Management_System.Models.Member", b =>
                 {
                     b.HasBaseType("Wellness_Center_Management_System.Models.User");
+
+                    b.Property<DateTime>("DateOfBirth")
+                        .HasColumnType("datetime2");
 
                     b.Property<int?>("LinkedHouseholdId")
                         .HasColumnType("int");

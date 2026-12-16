@@ -13,7 +13,9 @@ namespace Wellness_Center_Management_System.Models
 
         public MembershipPlan? MembershipPlan { get; set; }
 
-
+        [Required]
+        [DataType(DataType.Date)]
+        public DateTime DateOfBirth { get; set; }
 
         public void RequestCancellation()
         {
