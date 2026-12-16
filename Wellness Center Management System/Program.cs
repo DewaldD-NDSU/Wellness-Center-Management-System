@@ -39,6 +39,10 @@ var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
 {
+    //Ensures new migrations are recognized by the database's SeedData
+    var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<WellnessCenterContext>>();
+    using var db = factory.CreateDbContext();
+    db.Database.Migrate();
     SeedData.Initialize(scope.ServiceProvider);
 }
 
