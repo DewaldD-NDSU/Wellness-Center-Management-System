@@ -1,0 +1,74 @@
+﻿@page "/customer-portal"
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Models
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IDbContextFactory<Wellness_Center_Management_System.Data.WellnessCenterContext> DbFactory
+
+<PageTitle>Customer Portal</PageTitle>
+
+<div class="customer-portal">
+    <div class="welcome-section">
+        <h1>Welcome to the Wellness Center!</h1>
+        <p>Explore classes, discover events, and manage your account.</p>
+    </div>
+
+    @if (customer is null)
+    {
+        <p>Customer information could not be loaded.</p>
+    }
+    else
+    {
+        <div class="profile-card">
+            <h3>My Profile</h3>
+            <p><strong>Name:</strong> @customer.Name</p>
+            <p><strong>Email:</strong> @customer.Email</p>
+            <p><strong>Phone:</strong> @(customer.Phone ?? "Not provided")</p>
+            <p><strong>Membership Type:</strong> @customer.UserType</p>
+        </div>
+    }
+
+    <div class="portal-grid">
+        <div class="portal-card">
+            <h3>Available Classes</h3>
+            <p>Browse fitness classes offered by the Wellness Center.</p>
+            <a href="/classes" class="btn btn-primary">Browse Classes</a>
+        </div>
+
+        <div class="portal-card">
+            <h3>Upcoming Events</h3>
+            <p>Discover upcoming activities and events.</p>
+            <a href="/events" class="btn btn-primary">View Events</a>
+        </div>
+
+        <div class="portal-card">
+            <h3>My Registrations</h3>
+            <p>View and manage your class and event registrations.</p>
+            <a href="/my-registrations" class="btn btn-primary">My Registrations</a>
+        </div>
+    </div>
+</div>
+
+@code {
+    private User? customer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        var userIdValue = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+        if (!int.TryParse(userIdValue, out var userId))
+        {
+            return;
+        }
+
+        using var context = DbFactory.CreateDbContext();
+
+        customer = await context.Users
+            .AsNoTracking()
+            .FirstOrDefaultAsync(u => u.UserId == userId);
+    }
+}
