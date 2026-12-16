@@ -1,0 +1,430 @@
+﻿@page "/services"
+
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+
+<PageTitle>Services</PageTitle>
+
+<div class="memberships-page">
+
+    <div class="page-header">
+        <div>
+            <h1>Services</h1>
+            <p>Manage Wellness Center facilities, services, and programs.</p>
+        </div>
+
+        <button class="add-membership-button" @onclick="ShowAddForm">
+            + Add Service
+        </button>
+    </div>
+
+    @if (showForm)
+    {
+        <div class="memberships-panel add-membership-panel">
+            <h3>@(editingService == null ? "Add New Service" : "Edit Service")</h3>
+
+            <div class="form-group">
+                <label>Service Name</label>
+                <input class="form-control"
+                       @bind="formService.ServiceName"
+                       placeholder="Enter service name" />
+            </div>
+
+            <div class="form-group">
+                <label>Description</label>
+                <textarea class="form-control"
+                          @bind="formService.Description"
+                          placeholder="Describe the service"></textarea>
+            </div>
+
+            <div class="form-group">
+                <label>Price</label>
+                <input class="form-control"
+                       type="number"
+                       min="0"
+                       step="0.01"
+                       @bind="formService.Price" />
+            </div>
+
+            <div class="form-group">
+                <label>Minimum Age</label>
+                <input class="form-control"
+                       type="number"
+                       min="0"
+                       max="120"
+                       @bind="formService.AgeMin" />
+            </div>
+
+            <div class="form-group">
+                <label>Maximum Age</label>
+                <input class="form-control"
+                       type="number"
+                       min="0"
+                       max="120"
+                       @bind="formService.AgeMax" />
+            </div>
+
+            <div class="form-group">
+                <label>Required Membership Tier</label>
+                <input class="form-control"
+                       type="number"
+                       min="0"
+                       @bind="formService.PrerequisiteTier" />
+            </div>
+
+            <div class="form-group">
+                <label>Provider Qualifications</label>
+                <textarea class="form-control"
+                          maxlength="500"
+                          @bind="formService.ProviderQualifications"
+                          placeholder="Enter required provider qualifications"></textarea>
+            </div>
+
+            <div class="form-group">
+                <label>Availability</label>
+                <select class="form-control" @bind="formService.IsAvailable">
+                    <option value="true">Available</option>
+                    <option value="false">Unavailable</option>
+                </select>
+            </div>
+
+            <div class="form-actions">
+                <button class="add-membership-button" @onclick="SaveService">
+                    @(editingService == null ? "Save Service" : "Save Changes")
+                </button>
+
+                <button class="cancel-button" @onclick="CancelForm">
+                    Cancel
+                </button>
+            </div>
+
+            @if (!string.IsNullOrEmpty(errorMessage))
+            {
+                <p class="validation-message">@errorMessage</p>
+            }
+        </div>
+    }
+    else if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <p class="validation-message">@errorMessage</p>
+    }
+
+    @if (isLoading)
+    {
+        <p>Loading services...</p>
+    }
+    else if (serviceList.Count == 0)
+    {
+        <p>No services have been added yet.</p>
+    }
+    else
+    {
+        <div class="membership-cards">
+            @foreach (var service in serviceList)
+            {
+                <div class="membership-card">
+                    <h3>@service.ServiceName</h3>
+                    <h2>@service.Price.ToString("C")</h2>
+                    <p>@service.Description</p>
+
+                    <p>
+                        <strong>Age:</strong>
+                        @service.AgeMin - @service.AgeMax
+                    </p>
+
+                    <p>
+                        <strong>Required Tier:</strong>
+                        @service.PrerequisiteTier
+                    </p>
+
+                    <span class="badge @(service.IsAvailable ? "bg-success" : "bg-danger")">
+                        @(service.IsAvailable ? "Available" : "Unavailable")
+                    </span>
+                </div>
+            }
+        </div>
+
+        <div class="memberships-panel">
+            <h3>Service Management</h3>
+
+            <div class="table-responsive">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Service</th>
+                            <th>Price</th>
+                            <th>Age Range</th>
+                            <th>Required Tier</th>
+                            <th>Provider Qualifications</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        @foreach (var service in serviceList)
+                        {
+                            <tr>
+                                <td>@service.ServiceName</td>
+                                <td>@service.Price.ToString("C")</td>
+                                <td>@service.AgeMin - @service.AgeMax</td>
+                                <td>@service.PrerequisiteTier</td>
+                                <td>@(service.ProviderQualifications ?? "Not specified")</td>
+                                <td>@(service.IsAvailable ? "Available" : "Unavailable")</td>
+                                <td>
+                                    <div class="membership-actions">
+                                        <button class="edit-button"
+                                                @onclick="() => ShowEditForm(service)">
+                                            Edit
+                                        </button>
+
+                                        <button class="delete-button"
+                                                @onclick="() => DeleteService(service)">
+                                            Delete
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+</div>
+
+@code {
+    private bool showForm;
+    private bool isLoading = true;
+    private string errorMessage = "";
+
+    private ServiceRow? editingService;
+
+    private ServiceRow formService = new();
+
+    private List<ServiceRow> serviceList = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+
+            serviceList = await db.ServiceCatalogs
+                .AsNoTracking()
+                .OrderBy(s => s.ServiceName)
+                .Select(s => new ServiceRow
+                {
+                    Id = s.ServiceId,
+                    ServiceName = s.ServiceName,
+                    Description = s.Description,
+                    Price = s.Price,
+                    AgeMin = s.AgeMin,
+                    AgeMax = s.AgeMax,
+                    PrerequisiteTier = s.PrerequisiteTier,
+                    ProviderQualifications = s.ProviderQualifications,
+                    IsAvailable = s.IsAvailable
+                })
+                .ToListAsync();
+        }
+        catch
+        {
+            errorMessage = "There was a problem loading services.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void ShowAddForm()
+    {
+        editingService = null;
+        formService = new ServiceRow
+        {
+            IsAvailable = true,
+            AgeMin = 0,
+            AgeMax = 120
+        };
+
+        errorMessage = "";
+        showForm = true;
+    }
+
+    private void ShowEditForm(ServiceRow service)
+    {
+        editingService = service;
+
+        formService = new ServiceRow
+        {
+            Id = service.Id,
+            ServiceName = service.ServiceName,
+            Description = service.Description,
+            Price = service.Price,
+            AgeMin = service.AgeMin,
+            AgeMax = service.AgeMax,
+            PrerequisiteTier = service.PrerequisiteTier,
+            ProviderQualifications = service.ProviderQualifications,
+            IsAvailable = service.IsAvailable
+        };
+
+        errorMessage = "";
+        showForm = true;
+    }
+
+    private async Task SaveService()
+    {
+        var name = formService.ServiceName.Trim();
+        var description = formService.Description.Trim();
+        var qualifications = formService.ProviderQualifications?.Trim();
+
+        if (string.IsNullOrWhiteSpace(name) ||
+            string.IsNullOrWhiteSpace(description))
+        {
+            errorMessage = "Please enter a service name and description.";
+            return;
+        }
+
+        if (name.Length < 2 || name.Length > 100 ||
+            description.Length < 2 || description.Length > 500)
+        {
+            errorMessage = "Service name must be 2-100 characters and description 2-500 characters.";
+            return;
+        }
+
+        if (qualifications?.Length > 500)
+        {
+            errorMessage = "Provider qualifications cannot exceed 500 characters.";
+            return;
+        }
+
+        if (formService.Price < 0 || formService.Price > 1000000)
+        {
+            errorMessage = "Please enter a valid service price.";
+            return;
+        }
+
+        if (formService.AgeMin < 0 || formService.AgeMax > 120 ||
+            formService.AgeMin > formService.AgeMax)
+        {
+            errorMessage = "Please enter a valid age range.";
+            return;
+        }
+
+        if (formService.PrerequisiteTier < 0)
+        {
+            errorMessage = "Membership tier cannot be negative.";
+            return;
+        }
+
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+
+            if (editingService != null)
+            {
+                var service = await db.ServiceCatalogs
+                    .FirstOrDefaultAsync(s => s.ServiceId == editingService.Id);
+
+                if (service == null)
+                {
+                    errorMessage = "Service could not be found.";
+                    return;
+                }
+
+                service.ServiceName = name;
+                service.Description = description;
+                service.Price = formService.Price;
+                service.AgeMin = formService.AgeMin;
+                service.AgeMax = formService.AgeMax;
+                service.PrerequisiteTier = formService.PrerequisiteTier;
+                service.ProviderQualifications = qualifications;
+                service.IsAvailable = formService.IsAvailable;
+            }
+            else
+            {
+                db.ServiceCatalogs.Add(new ServiceCatalog
+                {
+                    ServiceName = name,
+                    Description = description,
+                    Price = formService.Price,
+                    AgeMin = formService.AgeMin,
+                    AgeMax = formService.AgeMax,
+                    PrerequisiteTier = formService.PrerequisiteTier,
+                    ProviderQualifications = qualifications,
+                    IsAvailable = formService.IsAvailable
+                });
+            }
+
+            await db.SaveChangesAsync();
+
+            await LoadAsync();
+            CancelForm();
+        }
+        catch
+        {
+            errorMessage = "There was a problem saving the service.";
+        }
+    }
+
+    private async Task DeleteService(ServiceRow service)
+    {
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+
+            var existingService = await db.ServiceCatalogs
+                .FirstOrDefaultAsync(s => s.ServiceId == service.Id);
+
+            if (existingService != null)
+            {
+                db.ServiceCatalogs.Remove(existingService);
+                await db.SaveChangesAsync();
+            }
+
+            errorMessage = "";
+            await LoadAsync();
+        }
+        catch (DbUpdateException)
+        {
+            errorMessage =
+                "This service cannot be deleted because it may have scheduled sessions or related records. Mark it unavailable instead.";
+        }
+        catch
+        {
+            errorMessage = "There was a problem deleting the service.";
+        }
+    }
+
+    private void CancelForm()
+    {
+        showForm = false;
+        errorMessage = "";
+        editingService = null;
+        formService = new ServiceRow();
+    }
+
+    private class ServiceRow
+    {
+        public int Id { get; set; }
+        public string ServiceName { get; set; } = "";
+        public string Description { get; set; } = "";
+        public decimal Price { get; set; }
+        public int AgeMin { get; set; }
+        public int AgeMax { get; set; } = 120;
+        public int PrerequisiteTier { get; set; }
+        public string? ProviderQualifications { get; set; }
+        public bool IsAvailable { get; set; } = true;
+    }
+}

@@ -1,0 +1,207 @@
+﻿@page "/select-membership"
+
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Select Membership</PageTitle>
+
+<div class="container mt-4">
+    <h1>Select Your Membership</h1>
+    <p>Choose the membership plan that works best for you.</p>
+
+    @if (isLoading)
+    {
+        <p>Loading membership plans...</p>
+    }
+    else if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="alert alert-danger">@errorMessage</div>
+    }
+    else
+    {
+        @if (!string.IsNullOrEmpty(successMessage))
+        {
+            <div class="alert alert-success">@successMessage</div>
+        }
+
+        <div class="card p-4 shadow-sm">
+            <h4>Choose a Plan</h4>
+
+            <div class="mb-3">
+                <label class="form-label">Membership Plan</label>
+
+                <select class="form-select" @bind="selectedPlanId">
+                    <option value="">Select a membership plan</option>
+
+                    @foreach (var plan in availablePlans)
+                    {
+                        <option value="@plan.PlanId">
+                            @plan.PlanName -
+                            @plan.Price.ToString("C") /
+                            @plan.BillingFrequency
+                        </option>
+                    }
+                </select>
+            </div>
+
+            @if (selectedPlan != null)
+            {
+                <div class="border rounded p-3 mb-3">
+                    <h4>@selectedPlan.PlanName</h4>
+
+                    <h3>
+                        @selectedPlan.Price.ToString("C")
+                        <small class="text-muted">
+                            / @selectedPlan.BillingFrequency
+                        </small>
+                    </h3>
+
+                    <p>@selectedPlan.Description</p>
+
+                    <h5>Included Benefits</h5>
+
+                    @if (selectedPlan.IncludedBenefits.Count > 0)
+                    {
+                        <ul>
+                            @foreach (var benefit in selectedPlan.IncludedBenefits)
+                            {
+                                <li>@benefit</li>
+                            }
+                        </ul>
+                    }
+                    else
+                    {
+                        <p>No benefits listed.</p>
+                    }
+                </div>
+            }
+
+            <button class="btn btn-primary"
+                    @onclick="SaveMembership"
+                    disabled="@(selectedPlanId == null || isSaving)">
+                @(isSaving ? "Saving..." : "Save Membership Selection")
+            </button>
+        </div>
+    }
+</div>
+
+@code {
+    private List<MembershipPlan> availablePlans = new();
+
+    private int? selectedPlanId;
+    private int? currentMemberId;
+
+    private bool isLoading = true;
+    private bool isSaving = false;
+
+    private string? errorMessage;
+    private string? successMessage;
+
+    private MembershipPlan? selectedPlan =>
+        availablePlans.FirstOrDefault(p => p.PlanId == selectedPlanId);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var authState =
+                await AuthenticationStateProvider.GetAuthenticationStateAsync();
+
+            var userIdValue = authState.User
+                .FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            if (!int.TryParse(userIdValue, out var userId))
+            {
+                errorMessage = "Please log in to select a membership.";
+                return;
+            }
+
+            await using var db = await DbFactory.CreateDbContextAsync();
+
+            var member = await db.Members
+                .AsNoTracking()
+                .FirstOrDefaultAsync(m => m.UserId == userId);
+
+            if (member == null)
+            {
+                errorMessage = "A member account could not be found.";
+                return;
+            }
+
+            currentMemberId = member.UserId;
+            selectedPlanId = member.MembershipPlanId;
+
+            availablePlans = await db.MembershipPlans
+                .AsNoTracking()
+                .Where(p => p.ActiveStatus)
+                .OrderBy(p => p.TierLevel)
+                .ToListAsync();
+        }
+        catch (Exception)
+        {
+            errorMessage = "Unable to load membership information.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task SaveMembership()
+    {
+        errorMessage = null;
+        successMessage = null;
+
+        if (currentMemberId == null || selectedPlanId == null)
+        {
+            errorMessage = "Please select a membership plan.";
+            return;
+        }
+
+        isSaving = true;
+
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+
+            var member = await db.Members
+                .FirstOrDefaultAsync(m => m.UserId == currentMemberId);
+
+            if (member == null)
+            {
+                errorMessage = "Member account could not be found.";
+                return;
+            }
+
+            var plan = await db.MembershipPlans
+                .FirstOrDefaultAsync(p =>
+                    p.PlanId == selectedPlanId && p.ActiveStatus);
+
+            if (plan == null)
+            {
+                errorMessage = "This membership plan is no longer available.";
+                return;
+            }
+
+            member.MembershipPlanId = plan.PlanId;
+
+            await db.SaveChangesAsync();
+
+            successMessage = $"You selected the {plan.PlanName} membership plan.";
+        }
+        catch (Exception)
+        {
+            errorMessage = "Unable to save your membership selection.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+}

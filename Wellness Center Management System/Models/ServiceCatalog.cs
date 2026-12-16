@@ -1,3 +1,4 @@
+
 using System.ComponentModel.DataAnnotations;
 using Wellness_Center_Management_System.Models.Interfaces;
 
@@ -16,6 +17,9 @@ namespace Wellness_Center_Management_System.Models
         [StringLength(500, MinimumLength = 2)]
         public string Description { get; set; } = string.Empty;
 
+        [StringLength(500)]
+        public string? ProviderQualifications { get; set; }
+
         [Range(typeof(decimal), "0", "1000000")]
         public decimal Price { get; set; }
 
@@ -30,8 +34,13 @@ namespace Wellness_Center_Management_System.Models
 
         public bool IsAvailable { get; set; } = true;
 
-        //Constructor to initialize a new service with required properties.
-        public void AddService(string serviceName, string description, decimal price, int ageMin, int ageMax, int prerequisiteTier)
+        public void AddService(
+            string serviceName,
+            string description,
+            decimal price,
+            int ageMin,
+            int ageMax,
+            int prerequisiteTier)
         {
             ServiceName = serviceName;
             Description = description;
@@ -41,8 +50,13 @@ namespace Wellness_Center_Management_System.Models
             PrerequisiteTier = prerequisiteTier;
         }
 
-        public bool FilterByEligibility(int age, int memberTier) => age >= AgeMin && age <= AgeMax && memberTier >= PrerequisiteTier;
+        public bool FilterByEligibility(int age, int memberTier) =>
+            IsAvailable &&
+            age >= AgeMin &&
+            age <= AgeMax &&
+            memberTier >= PrerequisiteTier;
 
-        public void ToggleAvailability() => IsAvailable = !IsAvailable;
+        public void ToggleAvailability() =>
+            IsAvailable = !IsAvailable;
     }
 }

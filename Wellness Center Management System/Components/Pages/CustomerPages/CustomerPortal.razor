@@ -1,20 +1,28 @@
 ﻿@page "/customer-portal"
+
 @using Microsoft.EntityFrameworkCore
 @using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Data
 @using System.Security.Claims
 @using Microsoft.AspNetCore.Components.Authorization
+
 @inject AuthenticationStateProvider AuthenticationStateProvider
-@inject IDbContextFactory<Wellness_Center_Management_System.Data.WellnessCenterContext> DbFactory
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
 
 <PageTitle>Customer Portal</PageTitle>
 
 <div class="customer-portal">
+
     <div class="welcome-section">
         <h1>Welcome to the Wellness Center!</h1>
         <p>Explore classes, discover events, and manage your account.</p>
     </div>
 
-    @if (customer is null)
+    @if (isLoading)
+    {
+        <p>Loading your account information...</p>
+    }
+    else if (customer is null)
     {
         <p>Customer information could not be loaded.</p>
     }
@@ -22,14 +30,77 @@
     {
         <div class="profile-card">
             <h3>My Profile</h3>
+
             <p><strong>Name:</strong> @customer.Name</p>
             <p><strong>Email:</strong> @customer.Email</p>
             <p><strong>Phone:</strong> @(customer.Phone ?? "Not provided")</p>
-            <p><strong>Membership Type:</strong> @customer.UserType</p>
+            <p><strong>Account Type:</strong> @customer.UserType</p>
         </div>
+
+        @if (member is not null)
+        {
+            <div class="profile-card mt-3">
+                <h3>My Membership</h3>
+
+                @if (member.MembershipPlan is not null)
+                {
+                    <h4>@member.MembershipPlan.PlanName</h4>
+
+                    <h3>
+                        @member.MembershipPlan.Price.ToString("C")
+                        <small>/ @member.MembershipPlan.BillingFrequency</small>
+                    </h3>
+
+                    <p>
+                        <strong>Membership Status:</strong>
+                        @member.MembershipStatus
+                    </p>
+
+                    <p>
+                        <strong>Membership Tier:</strong>
+                        @member.MembershipPlan.TierLevel
+                    </p>
+
+                    <p>@member.MembershipPlan.Description</p>
+
+                    <h5>Included Benefits</h5>
+
+                    @if (member.MembershipPlan.IncludedBenefits.Count > 0)
+                    {
+                        <ul>
+                            @foreach (var benefit in member.MembershipPlan.IncludedBenefits)
+                            {
+                                <li>@benefit</li>
+                            }
+                        </ul>
+                    }
+                    else
+                    {
+                        <p>No membership benefits are currently listed.</p>
+                    }
+
+                    <a href="/select-membership" class="btn btn-primary">
+                        Change Membership
+                    </a>
+                }
+                else
+                {
+                    <p>You have not selected a membership plan yet.</p>
+
+                    <a href="/available-memberships" class="btn btn-primary">
+                        View Membership Plans
+                    </a>
+
+                    <a href="/select-membership" class="btn btn-outline-primary ms-2">
+                        Select Membership
+                    </a>
+                }
+            </div>
+        }
     }
 
     <div class="portal-grid">
+
         <div class="portal-card">
             <h3>Available Classes</h3>
             <p>Browse fitness classes offered by the Wellness Center.</p>
@@ -43,32 +114,62 @@
         </div>
 
         <div class="portal-card">
-            <h3>My Registrations</h3>
-            <p>View and manage your class and event registrations.</p>
-            <a href="/my-registrations" class="btn btn-primary">My Registrations</a>
+            <h3>My Reservations</h3>
+            <p>View and manage your class and event reservations.</p>
+            <a href="/my-reservations" class="btn btn-primary">
+                My Reservations
+            </a>
         </div>
+        <div class="portal-card">
+            <h3>Available Services</h3>
+            <p>Explore fitness programs and other services offered by the Wellness Center.</p>
+            <a href="/available-services" class="btn btn-primary">
+                Browse Services
+            </a>
+        </div>
+
     </div>
 </div>
 
 @code {
     private User? customer;
+    private Member? member;
+    private bool isLoading = true;
 
     protected override async Task OnInitializedAsync()
     {
-        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
-        var user = authState.User;
-
-        var userIdValue = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-
-        if (!int.TryParse(userIdValue, out var userId))
+        try
         {
-            return;
+            var authState =
+                await AuthenticationStateProvider.GetAuthenticationStateAsync();
+
+            var user = authState.User;
+
+            var userIdValue =
+                user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            if (!int.TryParse(userIdValue, out var userId))
+            {
+                return;
+            }
+
+            await using var context = await DbFactory.CreateDbContextAsync();
+
+            customer = await context.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.UserId == userId);
+
+            if (customer is not null)
+            {
+                member = await context.Members
+                    .AsNoTracking()
+                    .Include(m => m.MembershipPlan)
+                    .FirstOrDefaultAsync(m => m.UserId == userId);
+            }
         }
-
-        using var context = DbFactory.CreateDbContext();
-
-        customer = await context.Users
-            .AsNoTracking()
-            .FirstOrDefaultAsync(u => u.UserId == userId);
+        finally
+        {
+            isLoading = false;
+        }
     }
 }

@@ -60,25 +60,49 @@
 	private string RegisterUrl =>
 		string.IsNullOrEmpty(ReturnUrl) ? "register" : $"register?ReturnUrl={Uri.EscapeDataString(ReturnUrl)}";
 
+	
 	private async Task LoginUserAsync()
 	{
 		var email = Input.Email.Trim();
 
 		await using var db = await DbFactory.CreateDbContextAsync();
-		var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Email == email);
+		var user = await db.Users.AsNoTracking()
+			.FirstOrDefaultAsync(u => u.Email == email);
 
 		// Same generic message for unknown email and wrong password.
 		if (user?.PasswordHash is null
-			|| PasswordHasher.VerifyHashedPassword(user, user.PasswordHash, Input.Password) == PasswordVerificationResult.Failed)
+			|| PasswordHasher.VerifyHashedPassword(
+				user, user.PasswordHash, Input.Password)
+				== PasswordVerificationResult.Failed)
 		{
 			errorMessage = "Invalid email or password.";
 			return;
 		}
 
-		await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, AuthHelper.CreatePrincipal(user));
+		await HttpContext.SignInAsync(
+			CookieAuthenticationDefaults.AuthenticationScheme,
+			AuthHelper.CreatePrincipal(user));
 
-		Navigation.NavigateTo(AuthHelper.IsLocalUrl(ReturnUrl) ? ReturnUrl! : "/", forceLoad: true);
+		// Respect a valid return URL first.
+		if (AuthHelper.IsLocalUrl(ReturnUrl))
+		{
+			Navigation.NavigateTo(ReturnUrl!, forceLoad: true);
+			return;
+		}
+
+		// Otherwise, redirect based on account type.
+		var destination = user.UserType?.Trim().ToLowerInvariant() switch
+		{
+			"member" => "/customer-portal",
+			"household" => "/customer-portal",
+			"staff" => "/",
+			"administrator" => "/",
+			_ => "/customer-portal"
+		};
+
+		Navigation.NavigateTo(destination, forceLoad: true);
 	}
+
 
 	private sealed class LoginModel
 	{
