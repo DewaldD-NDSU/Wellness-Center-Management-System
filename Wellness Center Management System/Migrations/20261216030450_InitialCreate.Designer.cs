@@ -12,7 +12,7 @@ using Wellness_Center_Management_System.Data;
 namespace Wellness_Center_Management_System.Migrations
 {
     [DbContext(typeof(WellnessCenterContext))]
-    [Migration("20261215035344_InitialCreate")]
+    [Migration("20261216030450_InitialCreate")]
     partial class InitialCreate
     {
         /// <inheritdoc />
