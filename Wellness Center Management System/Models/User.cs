@@ -24,6 +24,10 @@ namespace Wellness_Center_Management_System.Models
         [StringLength(50)]
         public string? AccessCardId { get; set; }
 
+        // Never serialized into persisted component state sent to the browser.
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string? PasswordHash { get; set; }
+
         [Required]
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 

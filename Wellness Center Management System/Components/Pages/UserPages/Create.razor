@@ -1,7 +1,6 @@
 @page "/users/create"
-@using Microsoft.EntityFrameworkCore
-@using Wellness_Center_Management_System.Models
 @inject IDbContextFactory<Wellness_Center_Management_System.Data.WellnessCenterContext> DbFactory
+@inject IPasswordHasher<User> PasswordHasher
 @inject NavigationManager NavigationManager
 
 <PageTitle>Create</PageTitle>
@@ -39,6 +38,15 @@
             </div>        
             <div class="mb-3">
                 <span class="text-danger">*</span>
+                <label for="password" class="form-label">Password:</label>
+                <input id="password" name="Password" type="password" class="form-control" autocomplete="new-password" aria-required="true" />
+                @if (passwordError is not null)
+                {
+                    <div class="text-danger">@passwordError</div>
+                }
+            </div>
+            <div class="mb-3">
+                <span class="text-danger">*</span>
                 <label for="createdat" class="form-label">CreatedAt:</label> 
                 <InputDate id="createdat" @bind-Value="User.CreatedAt" class="form-control" aria-required="true"/> 
                 <ValidationMessage For="() => User.CreatedAt" class="text-danger" /> 
@@ -62,12 +70,24 @@
     [SupplyParameterFromForm]
     private User User { get; set; } = default!;
 
+    [SupplyParameterFromForm]
+    private string? Password { get; set; }
+
+    private string? passwordError;
+
     protected override void OnInitialized() => User ??= new();
 
     // To protect from overposting attacks, see https://learn.microsoft.com/aspnet/core/blazor/forms/#mitigate-overposting-attacks.
     private async Task AddUser()
     {
+        if (string.IsNullOrEmpty(Password) || Password.Length < 8)
+        {
+            passwordError = "The password must be at least 8 characters.";
+            return;
+        }
+
         using var context = DbFactory.CreateDbContext();
+        User.PasswordHash = PasswordHasher.HashPassword(User, Password);
         context.Users.Add(User);
         await context.SaveChangesAsync();
         NavigationManager.NavigateTo("/users");

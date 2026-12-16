@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Wellness_Center_Management_System.Models;
 
 namespace Wellness_Center_Management_System.Data
@@ -213,7 +214,59 @@ namespace Wellness_Center_Management_System.Data
                     Certification = "First Aid and CPR",
                     Role = "Front Desk Associate",
                     Status = StaffStatus.OnLeave
+                },
+                new Staff
+                {
+                    Name = "Casey Admin",
+                    Email = "admin@example.com",
+                    Phone = "701-555-0205",
+                    AccessCardId = "SEED-ADMIN-001",
+                    CreatedAt = now,
+                    UserType = "Staff",
+                    Certification = "Facility Administration",
+                    Role = "Administrator",
+                    Status = StaffStatus.Active
                 });
+
+            context.MembershipPlans.AddRange(
+                new MembershipPlan
+                {
+                    PlanName = "Basic",
+                    Description = "Access to standard wellness center facilities.",
+                    TierLevel = 1,
+                    Price = 25m,
+                    BillingFrequency = PlanBillingFrequency.Monthly,
+                    IncludedBenefits = new List<string> { "Facility access" },
+                    ActiveStatus = true
+                },
+                new MembershipPlan
+                {
+                    PlanName = "Standard",
+                    Description = "Facility access and group fitness classes.",
+                    TierLevel = 2,
+                    Price = 40m,
+                    BillingFrequency = PlanBillingFrequency.Monthly,
+                    IncludedBenefits = new List<string> { "Facility access", "Group fitness classes" },
+                    ActiveStatus = true
+                },
+                new MembershipPlan
+                {
+                    PlanName = "Premium",
+                    Description = "Full access to facilities and premium services.",
+                    TierLevel = 3,
+                    Price = 60m,
+                    BillingFrequency = PlanBillingFrequency.Monthly,
+                    IncludedBenefits = new List<string> { "Facility access", "Group fitness classes", "Personal training discounts" },
+                    ActiveStatus = true
+                });
+
+            context.ServiceCatalogs.AddRange(
+                new ServiceCatalog { ServiceName = "Yoga", Description = "Flexibility and mindfulness class.", Price = 0m, AgeMin = 13, AgeMax = 99, PrerequisiteTier = 1 },
+                new ServiceCatalog { ServiceName = "Spin Class", Description = "High-energy indoor cycling.", Price = 0m, AgeMin = 16, AgeMax = 99, PrerequisiteTier = 2 },
+                new ServiceCatalog { ServiceName = "Strength Training", Description = "Guided weight training session.", Price = 0m, AgeMin = 16, AgeMax = 99, PrerequisiteTier = 2 },
+                new ServiceCatalog { ServiceName = "Pilates", Description = "Core strength and posture class.", Price = 0m, AgeMin = 13, AgeMax = 99, PrerequisiteTier = 1 },
+                new ServiceCatalog { ServiceName = "Water Aerobics", Description = "Low-impact pool workout.", Price = 0m, AgeMin = 13, AgeMax = 99, PrerequisiteTier = 1 },
+                new ServiceCatalog { ServiceName = "Personal Training", Description = "One-on-one training session.", Price = 45m, AgeMin = 16, AgeMax = 99, PrerequisiteTier = 3 });
 
             context.Users.AddRange(
                 new User
@@ -226,11 +279,21 @@ namespace Wellness_Center_Management_System.Data
                     UserType = "User"
                 });
 
+            SetSeedPasswords(context);
             context.SaveChanges();
 
             var membersByEmail = context.Members.ToDictionary(member => member.Email);
             var staffByEmail = context.Staff.ToDictionary(staff => staff.Email);
 
+            var plans = context.MembershipPlans.OrderBy(plan => plan.TierLevel).ToList();
+            var memberIndex = 0;
+            foreach (var seededMember in membersByEmail.Values.OrderBy(m => m.UserId))
+            {
+                seededMember.MembershipPlanId = plans[memberIndex % plans.Count].PlanId;
+                memberIndex++;
+            }
+
+            var services = context.ServiceCatalogs.OrderBy(service => service.ServiceId).ToList();
             context.Households.AddRange(
                 new Household
                 {
@@ -329,6 +392,20 @@ namespace Wellness_Center_Management_System.Data
                     AssignedRole = "Front Desk Associate",
                     LocationZone = "Reception"
                 });
+
+            // Session IDs 1-6 line up with the ProgramSessionId/SessionId values used below.
+            var sessionStart = DateTime.Now.AddHours(1);
+            sessionStart = new DateTime(sessionStart.Year, sessionStart.Month, sessionStart.Day, sessionStart.Hour, 0, 0);
+            var jamieId = staffByEmail["jamie.rivera@example.com"].UserId;
+            var noahId = staffByEmail["noah.patel@example.com"].UserId;
+
+            context.ProgramSessions.AddRange(
+                new ProgramSession { ServiceId = services[0].ServiceId, InstructorId = noahId, RoomLocation = "Studio A", StartTime = sessionStart, EndTime = sessionStart.AddHours(1), MaxCapacity = 2, ReservedCount = 2 },
+                new ProgramSession { ServiceId = services[1].ServiceId, InstructorId = noahId, RoomLocation = "Studio B", StartTime = sessionStart.AddHours(2), EndTime = sessionStart.AddHours(3), MaxCapacity = 15, ReservedCount = 0 },
+                new ProgramSession { ServiceId = services[2].ServiceId, InstructorId = jamieId, RoomLocation = "Training Floor", StartTime = sessionStart.AddHours(4), EndTime = sessionStart.AddHours(5), MaxCapacity = 20, ReservedCount = 2 },
+                new ProgramSession { ServiceId = services[3].ServiceId, InstructorId = noahId, RoomLocation = "Studio A", StartTime = sessionStart.AddDays(1), EndTime = sessionStart.AddDays(1).AddHours(1), MaxCapacity = 12, ReservedCount = 1 },
+                new ProgramSession { ServiceId = services[4].ServiceId, InstructorId = noahId, RoomLocation = "Pool", StartTime = sessionStart.AddDays(1).AddHours(2), EndTime = sessionStart.AddDays(1).AddHours(3), MaxCapacity = 10, ReservedCount = 1 },
+                new ProgramSession { ServiceId = services[5].ServiceId, InstructorId = jamieId, RoomLocation = "Training Floor", StartTime = sessionStart.AddDays(2), EndTime = sessionStart.AddDays(2).AddHours(1), MaxCapacity = 15, ReservedCount = 2 });
 
             context.Reservations.AddRange(
                 new Reservation
@@ -772,8 +849,22 @@ namespace Wellness_Center_Management_System.Data
                     DigitalSignatureToken = "seed-signature-013"
                 });
 
+            SetSeedPasswords(context);
             context.SaveChanges();
             transaction.Commit();
+        }
+
+        // Development-only password shared by every seeded account.
+        public const string SeedPassword = "Password123!";
+
+        private static void SetSeedPasswords(WellnessCenterContext context)
+        {
+            var hasher = new PasswordHasher<User>();
+            foreach (var entry in context.ChangeTracker.Entries<User>()
+                .Where(e => e.State == EntityState.Added && e.Entity.PasswordHash == null))
+            {
+                entry.Entity.PasswordHash = hasher.HashPassword(entry.Entity, SeedPassword);
+            }
         }
     }
 }

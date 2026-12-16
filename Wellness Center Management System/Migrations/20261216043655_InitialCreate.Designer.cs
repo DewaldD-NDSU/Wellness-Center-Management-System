@@ -12,7 +12,7 @@ using Wellness_Center_Management_System.Data;
 namespace Wellness_Center_Management_System.Migrations
 {
     [DbContext(typeof(WellnessCenterContext))]
-    [Migration("20261216030450_InitialCreate")]
+    [Migration("20261216043655_InitialCreate")]
     partial class InitialCreate
     {
         /// <inheritdoc />
@@ -170,6 +170,45 @@ namespace Wellness_Center_Management_System.Migrations
                     b.ToTable("MaintenanceTickets");
                 });
 
+            modelBuilder.Entity("Wellness_Center_Management_System.Models.MembershipPlan", b =>
+                {
+                    b.Property<int>("PlanId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("PlanId"));
+
+                    b.Property<bool>("ActiveStatus")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("BillingFrequency")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.PrimitiveCollection<string>("IncludedBenefits")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("PlanName")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<decimal>("Price")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("TierLevel")
+                        .HasColumnType("int");
+
+                    b.HasKey("PlanId");
+
+                    b.ToTable("MembershipPlans");
+                });
+
             modelBuilder.Entity("Wellness_Center_Management_System.Models.PolicyConsent", b =>
                 {
                     b.Property<int>("ConsentId")
@@ -203,6 +242,42 @@ namespace Wellness_Center_Management_System.Migrations
                     b.ToTable("PolicyConsents");
                 });
 
+            modelBuilder.Entity("Wellness_Center_Management_System.Models.ProgramSession", b =>
+                {
+                    b.Property<int>("SessionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("SessionId"));
+
+                    b.Property<DateTime>("EndTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("InstructorId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MaxCapacity")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ReservedCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("RoomLocation")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("ServiceId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("StartTime")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("SessionId");
+
+                    b.ToTable("ProgramSessions");
+                });
+
             modelBuilder.Entity("Wellness_Center_Management_System.Models.Reservation", b =>
                 {
                     b.Property<int>("ReservationId")
@@ -226,6 +301,45 @@ namespace Wellness_Center_Management_System.Migrations
                     b.HasKey("ReservationId");
 
                     b.ToTable("Reservations");
+                });
+
+            modelBuilder.Entity("Wellness_Center_Management_System.Models.ServiceCatalog", b =>
+                {
+                    b.Property<int>("ServiceId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("ServiceId"));
+
+                    b.Property<int>("AgeMax")
+                        .HasColumnType("int");
+
+                    b.Property<int>("AgeMin")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("IsAvailable")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("PrerequisiteTier")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Price")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("ServiceName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("ServiceId");
+
+                    b.ToTable("ServiceCatalogs");
                 });
 
             modelBuilder.Entity("Wellness_Center_Management_System.Models.StaffSchedule", b =>
@@ -279,6 +393,9 @@ namespace Wellness_Center_Management_System.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<string>("PasswordHash")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("Phone")
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
@@ -289,6 +406,9 @@ namespace Wellness_Center_Management_System.Migrations
                         .HasColumnType("nvarchar(21)");
 
                     b.HasKey("UserId");
+
+                    b.HasIndex("Email")
+                        .IsUnique();
 
                     b.ToTable("Users");
 
@@ -320,8 +440,13 @@ namespace Wellness_Center_Management_System.Migrations
                     b.Property<int?>("LinkedHouseholdId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("MembershipPlanId")
+                        .HasColumnType("int");
+
                     b.Property<int>("MembershipStatus")
                         .HasColumnType("int");
+
+                    b.HasIndex("MembershipPlanId");
 
                     b.HasDiscriminator().HasValue("Member");
                 });
@@ -343,6 +468,16 @@ namespace Wellness_Center_Management_System.Migrations
                         .HasColumnType("int");
 
                     b.HasDiscriminator().HasValue("Staff");
+                });
+
+            modelBuilder.Entity("Wellness_Center_Management_System.Models.Member", b =>
+                {
+                    b.HasOne("Wellness_Center_Management_System.Models.MembershipPlan", "MembershipPlan")
+                        .WithMany()
+                        .HasForeignKey("MembershipPlanId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("MembershipPlan");
                 });
 #pragma warning restore 612, 618
         }

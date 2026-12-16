@@ -1,4 +1,8 @@
 ﻿@page "/"
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
 
 <PageTitle>Dashboard</PageTitle>
 
@@ -13,25 +17,25 @@
 
         <div class="dashboard-card">
             <p>Total Members</p>
-            <h2>1,250</h2>
+            <h2>@totalMembers.ToString("N0")</h2>
             <span>Registered members</span>
         </div>
 
         <div class="dashboard-card">
             <p>Today's Classes</p>
-            <h2>12</h2>
+            <h2>@todaysClasses.ToString("N0")</h2>
             <span>Scheduled today</span>
         </div>
 
         <div class="dashboard-card">
             <p>Reservations</p>
-            <h2>86</h2>
+            <h2>@activeReservations.ToString("N0")</h2>
             <span>Active reservations</span>
         </div>
 
         <div class="dashboard-card">
             <p>Active Trainers</p>
-            <h2>18</h2>
+            <h2>@activeTrainers.ToString("N0")</h2>
             <span>Available trainers</span>
         </div>
 
@@ -52,33 +56,22 @@
             </thead>
 
             <tbody>
-                <tr>
-                    <td>Yoga</td>
-                    <td>Sarah Johnson</td>
-                    <td>9:00 AM</td>
-                    <td>Available</td>
-                </tr>
+                @foreach (var session in upcomingClasses)
+                {
+                    <tr>
+                        <td>@session.ClassName</td>
+                        <td>@session.Instructor</td>
+                        <td>@(session.Start.Date == DateTime.Today ? session.Start.ToString("h:mm tt") : session.Start.ToString("ddd h:mm tt"))</td>
+                        <td>@(session.IsAvailable ? "Available" : "Full")</td>
+                    </tr>
+                }
 
-                <tr>
-                    <td>Spin Class</td>
-                    <td>Michael Brown</td>
-                    <td>10:30 AM</td>
-                    <td>Full</td>
-                </tr>
-
-                <tr>
-                    <td>Strength Training</td>
-                    <td>David Wilson</td>
-                    <td>12:00 PM</td>
-                    <td>Available</td>
-                </tr>
-
-                <tr>
-                    <td>Pilates</td>
-                    <td>Emily Davis</td>
-                    <td>2:00 PM</td>
-                    <td>Available</td>
-                </tr>
+                @if (upcomingClasses.Count == 0)
+                {
+                    <tr>
+                        <td colspan="4" class="text-center">No upcoming classes.</td>
+                    </tr>
+                }
             </tbody>
         </table>
 
@@ -111,3 +104,56 @@
     </div>
 
 </div>
+
+@code {
+    private int totalMembers;
+    private int todaysClasses;
+    private int activeReservations;
+    private int activeTrainers;
+    private List<UpcomingClass> upcomingClasses = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        var now = DateTime.Now;
+        var today = DateTime.Today;
+        var tomorrow = today.AddDays(1);
+
+        totalMembers = await db.Members.CountAsync();
+        todaysClasses = await db.ProgramSessions.CountAsync(s => s.StartTime >= today && s.StartTime < tomorrow);
+        activeReservations = await db.Reservations.CountAsync(r => r.Status == ReservationStatus.Confirmed);
+        activeTrainers = await db.Staff.CountAsync(s => s.Status == StaffStatus.Active
+            && (s.Role.Contains("Trainer") || s.Role.Contains("Instructor")));
+
+        var sessions = await db.ProgramSessions
+            .Where(s => s.StartTime >= now)
+            .OrderBy(s => s.StartTime)
+            .Take(5)
+            .ToListAsync();
+
+        var sessionIds = sessions.Select(s => s.SessionId).ToList();
+        var serviceIds = sessions.Select(s => s.ServiceId).Distinct().ToList();
+        var instructorIds = sessions.Select(s => s.InstructorId).Distinct().ToList();
+
+        var serviceNames = await db.ServiceCatalogs
+            .Where(c => serviceIds.Contains(c.ServiceId))
+            .ToDictionaryAsync(c => c.ServiceId, c => c.ServiceName);
+        var instructorNames = await db.Staff
+            .Where(s => instructorIds.Contains(s.UserId))
+            .ToDictionaryAsync(s => s.UserId, s => s.Name);
+        var confirmedCounts = await db.Reservations
+            .Where(r => sessionIds.Contains(r.ProgramSessionId) && r.Status == ReservationStatus.Confirmed)
+            .GroupBy(r => r.ProgramSessionId)
+            .Select(g => new { SessionId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.SessionId, x => x.Count);
+
+        upcomingClasses = sessions.Select(s => new UpcomingClass(
+            serviceNames.GetValueOrDefault(s.ServiceId, "Unknown class"),
+            instructorNames.GetValueOrDefault(s.InstructorId, "Unassigned"),
+            s.StartTime,
+            confirmedCounts.GetValueOrDefault(s.SessionId) < s.MaxCapacity)).ToList();
+    }
+
+    private record UpcomingClass(string ClassName, string Instructor, DateTime Start, bool IsAvailable);
+}

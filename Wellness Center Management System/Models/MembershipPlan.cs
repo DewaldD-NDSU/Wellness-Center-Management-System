@@ -12,6 +12,9 @@ namespace Wellness_Center_Management_System.Models
         [StringLength(50, MinimumLength = 2)]
         public string PlanName { get; set; } = string.Empty;
 
+        [StringLength(500)]
+        public string? Description { get; set; }
+
         [Range(1, int.MaxValue)]
         public int TierLevel { get; set; }
 

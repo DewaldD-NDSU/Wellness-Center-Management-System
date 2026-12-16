@@ -1,7 +1,6 @@
 @page "/users/edit"
-@using Microsoft.EntityFrameworkCore
-@using Wellness_Center_Management_System.Models
 @inject IDbContextFactory<Wellness_Center_Management_System.Data.WellnessCenterContext> DbFactory
+@inject IPasswordHasher<User> PasswordHasher
 @inject NavigationManager NavigationManager
 
 <PageTitle>Edit</PageTitle>
@@ -45,6 +44,14 @@ else
                     <ValidationMessage For="() => User.AccessCardId" class="text-danger" />
                 </div>
                 <div class="mb-3">
+                    <label for="newpassword" class="form-label">New password (leave blank to keep current):</label>
+                    <input id="newpassword" name="NewPassword" type="password" class="form-control" autocomplete="new-password" />
+                    @if (passwordError is not null)
+                    {
+                        <div class="text-danger">@passwordError</div>
+                    }
+                </div>
+                <div class="mb-3">
                 <span class="text-danger">*</span>
                     <label for="createdat" class="form-label">CreatedAt:</label>
                     <InputDate id="createdat" @bind-Value="User.CreatedAt" class="form-control" aria-required="true"/>
@@ -73,6 +80,11 @@ else
     [SupplyParameterFromForm]
     private User? User { get; set; }
 
+    [SupplyParameterFromForm]
+    private string? NewPassword { get; set; }
+
+    private string? passwordError;
+
     [PersistentState]
     public User? UserState { get; set; }
 
@@ -91,8 +103,25 @@ else
     // For more information, see https://learn.microsoft.com/aspnet/core/blazor/forms/#mitigate-overposting-attacks.
     private async Task UpdateUser()
     {
+        if (!string.IsNullOrEmpty(NewPassword) && NewPassword.Length < 8)
+        {
+            passwordError = "The password must be at least 8 characters.";
+            return;
+        }
+
         using var context = DbFactory.CreateDbContext();
         context.Attach(User!).State = EntityState.Modified;
+
+        // The form never carries the hash, so only change it when a new password was entered.
+        var hashEntry = context.Entry(User!).Property(u => u.PasswordHash);
+        if (!string.IsNullOrEmpty(NewPassword))
+        {
+            User!.PasswordHash = PasswordHasher.HashPassword(User, NewPassword);
+        }
+        else
+        {
+            hashEntry.IsModified = false;
+        }
 
         try
         {

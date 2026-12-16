@@ -1,0 +1,92 @@
+@page "/login"
+@attribute [ExcludeFromInteractiveRouting]
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Authentication.Cookies
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject IPasswordHasher<User> PasswordHasher
+@inject NavigationManager Navigation
+
+<PageTitle>Log in</PageTitle>
+
+<h1>Log in</h1>
+
+<div style="max-width: 400px;">
+	@if (errorMessage is not null)
+	{
+		<div class="alert alert-danger">@errorMessage</div>
+	}
+
+	<EditForm Model="Input" FormName="login" OnValidSubmit="LoginUserAsync" method="post">
+		<DataAnnotationsValidator />
+		<ValidationSummary class="text-danger" />
+
+		<div class="mb-3">
+			<label for="email" class="form-label">Email</label>
+			<InputText id="email" class="form-control" @bind-Value="Input.Email" autocomplete="username" />
+		</div>
+
+		<div class="mb-3">
+			<label for="password" class="form-label">Password</label>
+			<InputText id="password" type="password" class="form-control" @bind-Value="Input.Password" autocomplete="current-password" />
+		</div>
+
+		<button type="submit" class="btn btn-primary">Log in</button>
+	</EditForm>
+
+	<p class="mt-3">
+		Don't have an account?
+		<a href="@RegisterUrl">Sign up</a>
+	</p>
+</div>
+
+@code {
+	[CascadingParameter]
+	private HttpContext HttpContext { get; set; } = default!;
+
+	[SupplyParameterFromForm]
+	private LoginModel Input { get; set; } = new();
+
+	[SupplyParameterFromQuery]
+	private string? ReturnUrl { get; set; }
+
+	private string? errorMessage;
+
+	private string RegisterUrl =>
+		string.IsNullOrEmpty(ReturnUrl) ? "register" : $"register?ReturnUrl={Uri.EscapeDataString(ReturnUrl)}";
+
+	private async Task LoginUserAsync()
+	{
+		var email = Input.Email.Trim();
+
+		await using var db = await DbFactory.CreateDbContextAsync();
+		var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Email == email);
+
+		// Same generic message for unknown email and wrong password.
+		if (user?.PasswordHash is null
+			|| PasswordHasher.VerifyHashedPassword(user, user.PasswordHash, Input.Password) == PasswordVerificationResult.Failed)
+		{
+			errorMessage = "Invalid email or password.";
+			return;
+		}
+
+		await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, AuthHelper.CreatePrincipal(user));
+
+		Navigation.NavigateTo(AuthHelper.IsLocalUrl(ReturnUrl) ? ReturnUrl! : "/", forceLoad: true);
+	}
+
+	private sealed class LoginModel
+	{
+		[Required]
+		[EmailAddress]
+		public string Email { get; set; } = string.Empty;
+
+		[Required]
+		public string Password { get; set; } = string.Empty;
+	}
+}

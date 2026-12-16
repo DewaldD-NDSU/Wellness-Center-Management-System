@@ -1,257 +1,329 @@
-﻿@page "/members"
+@page "/members"
 
 @using System.Linq
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
 
 <PageTitle>Members</PageTitle>
 
 <div class="members-page">
 
-    <div class="page-header">
-        <div>
-            <h1>Members</h1>
-            <p>Manage Wellness Center members and their accounts.</p>
-        </div>
+	<div class="page-header">
+		<div>
+			<h1>Members</h1>
+			<p>Manage Wellness Center members and their accounts.</p>
+		</div>
 
-        <button class="add-member-button" @onclick="ShowAddMemberForm">
-            + Add Member
-        </button>
-    </div>
+		<button class="add-member-button" @onclick="ShowAddMemberForm">
+			+ Add Member
+		</button>
+	</div>
 
-    @if (showMemberForm)
-    {
-        <div class="members-panel add-member-panel">
-            <h3>@(editingMemberId.HasValue ? "Edit Member" : "Add New Member")</h3>
+	@if (showMemberForm)
+	{
+		<div class="members-panel add-member-panel">
+			<h3>@(editingMemberId.HasValue ? "Edit Member" : "Add New Member")</h3>
 
-            <div class="form-group">
-                <label>Full Name</label>
-                <input class="form-control"
-                       @bind="formMember.Name"
-                       placeholder="Enter full name" />
-            </div>
+			<div class="form-group">
+				<label>Full Name</label>
+				<input class="form-control"
+					   @bind="formMember.Name"
+					   placeholder="Enter full name" />
+			</div>
 
-            <div class="form-group">
-                <label>Email</label>
-                <input class="form-control"
-                       type="email"
-                       @bind="formMember.Email"
-                       placeholder="Enter email address" />
-            </div>
+			<div class="form-group">
+				<label>Email</label>
+				<input class="form-control"
+					   type="email"
+					   @bind="formMember.Email"
+					   placeholder="Enter email address" />
+			</div>
 
-            <div class="form-group">
-                <label>Membership</label>
-                <select class="form-control" @bind="formMember.Membership">
-                    <option value="Basic">Basic</option>
-                    <option value="Standard">Standard</option>
-                    <option value="Premium">Premium</option>
-                </select>
-            </div>
+			<div class="form-group">
+				<label>Membership</label>
+				<select class="form-control" @bind="formMember.MembershipPlanId">
+					<option value="">None</option>
+					@foreach (var plan in plans)
+					{
+						<option value="@plan.PlanId">@plan.PlanName@(plan.ActiveStatus ? "" : " (inactive)")</option>
+					}
+				</select>
+			</div>
 
-            <div class="form-actions">
-                <button class="add-member-button" @onclick="SaveMember">
-                    @(editingMemberId.HasValue ? "Save Changes" : "Save Member")
-                </button>
+			<div class="form-group">
+				<label>Status</label>
+				<select class="form-control" @bind="formMember.Status">
+					<option value="@MemberMembershipStatus.Active">Active</option>
+					<option value="@MemberMembershipStatus.Holding">Holding</option>
+					<option value="@MemberMembershipStatus.Inactive">Inactive</option>
+				</select>
+			</div>
 
-                <button class="cancel-button" @onclick="CancelForm">
-                    Cancel
-                </button>
-            </div>
-        </div>
-    }
+			<div class="form-actions">
+				<button class="add-member-button" @onclick="SaveMember">
+					@(editingMemberId.HasValue ? "Save Changes" : "Save Member")
+				</button>
 
-    <div class="members-panel">
+				<button class="cancel-button" @onclick="CancelForm">
+					Cancel
+				</button>
+			</div>
 
-        <div class="members-toolbar">
-            <h3>All Members</h3>
+			@if (!string.IsNullOrEmpty(errorMessage))
+			{
+				<p class="validation-message">@errorMessage</p>
+			}
+		</div>
+	}
+	else if (!string.IsNullOrEmpty(errorMessage))
+	{
+		<p class="validation-message">@errorMessage</p>
+	}
 
-            <input class="form-control search-input"
-                   type="text"
-                   placeholder="Search members..."
-                   @bind="searchTerm"
-                   @bind:event="oninput" />
-        </div>
+	<div class="members-panel">
 
-        <div class="table-responsive">
-            <table class="table members-table">
-                <thead>
-                    <tr>
-                        <th>Member ID</th>
-                        <th>Name</th>
-                        <th>Email</th>
-                        <th>Membership</th>
-                        <th>Status</th>
-                        <th>Actions</th>
-                    </tr>
-                </thead>
+		<div class="members-toolbar">
+			<h3>All Members</h3>
 
-                <tbody>
-                    @foreach (var member in FilteredMembers)
-                    {
-                        <tr>
-                            <td>@member.Id</td>
-                            <td>@member.Name</td>
-                            <td>@member.Email</td>
-                            <td>@member.Membership</td>
-                            <td>
-                                <span class="member-status @(member.Status == "Active" ? "active" : "inactive")">
-                                    @member.Status
-                                </span>
-                            </td>
-                            <td>
-                                <div class="member-actions">
-                                    <button class="edit-button"
-                                            @onclick="() => ShowEditMemberForm(member)">
-                                        Edit
-                                    </button>
+			<input class="form-control search-input"
+				   type="text"
+				   placeholder="Search members..."
+				   @bind="searchTerm"
+				   @bind:event="oninput" />
+		</div>
 
-                                    <button class="delete-button"
-                                            @onclick="() => DeleteMember(member.Id)">
-                                        Delete
-                                    </button>
-                                </div>
-                            </td>
-                        </tr>
-                    }
+		<div class="table-responsive">
+			<table class="table members-table">
+				<thead>
+					<tr>
+						<th>Member ID</th>
+						<th>Name</th>
+						<th>Email</th>
+						<th>Membership</th>
+						<th>Status</th>
+						<th>Actions</th>
+					</tr>
+				</thead>
 
-                    @if (!FilteredMembers.Any())
-                    {
-                        <tr>
-                            <td colspan="6" class="text-center">
-                                No members found.
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
+				<tbody>
+					@foreach (var member in FilteredMembers)
+					{
+						<tr>
+							<td>@member.Id</td>
+							<td>@member.Name</td>
+							<td>@member.Email</td>
+							<td>@member.Membership</td>
+							<td>
+								<span class="member-status @(member.Status == "Active" ? "active" : "inactive")">
+									@member.Status
+								</span>
+							</td>
+							<td>
+								<div class="member-actions">
+									<button class="edit-button"
+											@onclick="() => ShowEditMemberForm(member)">
+										Edit
+									</button>
 
-        <p class="member-count">
-            Showing @FilteredMembers.Count() members
-        </p>
+									<button class="delete-button"
+											@onclick="() => DeleteMember(member.Id)">
+										Delete
+									</button>
+								</div>
+							</td>
+						</tr>
+					}
 
-    </div>
+					@if (!FilteredMembers.Any())
+					{
+						<tr>
+							<td colspan="6" class="text-center">
+								No members found.
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+
+		<p class="member-count">
+			Showing @FilteredMembers.Count() members
+		</p>
+
+	</div>
 
 </div>
 
 @code {
-    private string searchTerm = "";
+	private string searchTerm = "";
 
-    private bool showMemberForm = false;
+	private bool showMemberForm = false;
 
-    private int? editingMemberId = null;
+	private int? editingMemberId = null;
 
-    private Member formMember = new()
-    {
-        Membership = "Basic",
-        Status = "Active"
-    };
+	private string errorMessage = "";
 
-    private List<Member> memberList = new()
-    {
-        new Member { Id = 1001, Name = "John Smith", Email = "john@example.com", Membership = "Premium", Status = "Active" },
-        new Member { Id = 1002, Name = "Sarah Johnson", Email = "sarah@example.com", Membership = "Standard", Status = "Active" },
-        new Member { Id = 1003, Name = "Michael Brown", Email = "michael@example.com", Membership = "Basic", Status = "Inactive" },
-        new Member { Id = 1004, Name = "Emily Davis", Email = "emily@example.com", Membership = "Premium", Status = "Active" },
-        new Member { Id = 1005, Name = "David Wilson", Email = "david@example.com", Membership = "Standard", Status = "Active" }
-    };
+	private MemberForm formMember = new();
 
-    private IEnumerable<Member> FilteredMembers =>
-        memberList.AsEnumerable().Where(member =>
-            member.Name.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
-            member.Email.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
-            member.Id.ToString().Contains(searchTerm, StringComparison.OrdinalIgnoreCase));
+	private List<MemberRow> memberList = new();
 
-    private void ShowAddMemberForm()
-    {
-        editingMemberId = null;
+	private List<MembershipPlan> plans = new();
 
-        formMember = new Member
-        {
-            Membership = "Basic",
-            Status = "Active"
-        };
+	private IEnumerable<MemberRow> FilteredMembers =>
+		memberList.Where(member =>
+			member.Name.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+			member.Email.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+			member.Id.ToString().Contains(searchTerm, StringComparison.OrdinalIgnoreCase));
 
-        showMemberForm = true;
-    }
+	protected override async Task OnInitializedAsync() => await LoadAsync();
 
-    private void ShowEditMemberForm(Member member)
-    {
-        editingMemberId = member.Id;
+	private async Task LoadAsync()
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
 
-        formMember = new Member
-        {
-            Id = member.Id,
-            Name = member.Name,
-            Email = member.Email,
-            Membership = member.Membership,
-            Status = member.Status
-        };
+		plans = await db.MembershipPlans.AsNoTracking()
+			.OrderBy(plan => plan.TierLevel)
+			.ToListAsync();
 
-        showMemberForm = true;
-    }
+		memberList = await db.Members.AsNoTracking()
+			.OrderBy(member => member.UserId)
+			.Select(member => new MemberRow
+			{
+				Id = member.UserId,
+				Name = member.Name,
+				Email = member.Email,
+				MembershipPlanId = member.MembershipPlanId,
+				Membership = member.MembershipPlan != null ? member.MembershipPlan.PlanName : "None",
+				Status = member.MembershipStatus.ToString()
+			})
+			.ToListAsync();
+	}
 
-    private void SaveMember()
-    {
-        if (string.IsNullOrWhiteSpace(formMember.Name) ||
-            string.IsNullOrWhiteSpace(formMember.Email))
-        {
-            return;
-        }
+	private void ShowAddMemberForm()
+	{
+		editingMemberId = null;
+		formMember = new MemberForm();
+		errorMessage = "";
+		showMemberForm = true;
+	}
 
-        if (editingMemberId.HasValue)
-        {
-            var existingMember = memberList.FirstOrDefault(
-                member => member.Id == editingMemberId.Value);
+	private void ShowEditMemberForm(MemberRow member)
+	{
+		editingMemberId = member.Id;
 
-            if (existingMember != null)
-            {
-                existingMember.Name = formMember.Name.Trim();
-                existingMember.Email = formMember.Email.Trim();
-                existingMember.Membership = formMember.Membership;
-            }
-        }
-        else
-        {
-            formMember.Id = memberList.Count > 0
-                ? memberList.Max(member => member.Id) + 1
-                : 1001;
+		formMember = new MemberForm
+		{
+			Name = member.Name,
+			Email = member.Email,
+			MembershipPlanId = member.MembershipPlanId,
+			Status = Enum.Parse<MemberMembershipStatus>(member.Status)
+		};
 
-            formMember.Name = formMember.Name.Trim();
-            formMember.Email = formMember.Email.Trim();
+		errorMessage = "";
+		showMemberForm = true;
+	}
 
-            memberList.Add(formMember);
-        }
+	private async Task SaveMember()
+	{
+		var name = formMember.Name.Trim();
+		var email = formMember.Email.Trim();
 
-        CancelForm();
-    }
+		if (name.Length < 2 || !email.Contains('@'))
+		{
+			errorMessage = "Please enter a name and a valid email address.";
+			return;
+		}
 
-    private void DeleteMember(int id)
-    {
-        var member = memberList.FirstOrDefault(member => member.Id == id);
+		await using var db = await DbFactory.CreateDbContextAsync();
 
-        if (member != null)
-        {
-            memberList.Remove(member);
-        }
-    }
+		try
+		{
+			if (editingMemberId.HasValue)
+			{
+				var existingMember = await db.Members
+					.FirstOrDefaultAsync(member => member.UserId == editingMemberId.Value);
 
-    private void CancelForm()
-    {
-        showMemberForm = false;
-        editingMemberId = null;
+				if (existingMember != null)
+				{
+					existingMember.Name = name;
+					existingMember.Email = email;
+					existingMember.MembershipPlanId = formMember.MembershipPlanId;
+					existingMember.MembershipStatus = formMember.Status;
+				}
+			}
+			else
+			{
+				db.Members.Add(new Member
+				{
+					Name = name,
+					Email = email,
+					CreatedAt = DateTime.UtcNow,
+					UserType = "Member",
+					MembershipPlanId = formMember.MembershipPlanId,
+					MembershipStatus = formMember.Status
+				});
+			}
 
-        formMember = new Member
-        {
-            Membership = "Basic",
-            Status = "Active"
-        };
-    }
+			await db.SaveChangesAsync();
+		}
+		catch (DbUpdateException)
+		{
+			errorMessage = "Could not save the member. The email may already be in use.";
+			return;
+		}
 
-    private class Member
-    {
-        public int Id { get; set; }
-        public string Name { get; set; } = "";
-        public string Email { get; set; } = "";
-        public string Membership { get; set; } = "";
-        public string Status { get; set; } = "";
-    }
+		await LoadAsync();
+		CancelForm();
+	}
+
+	private async Task DeleteMember(int id)
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+
+		var member = await db.Members.FirstOrDefaultAsync(member => member.UserId == id);
+
+		if (member != null)
+		{
+			try
+			{
+				db.Members.Remove(member);
+				await db.SaveChangesAsync();
+				errorMessage = "";
+			}
+			catch (DbUpdateException)
+			{
+				errorMessage = "Could not delete the member because other records depend on them.";
+			}
+		}
+
+		await LoadAsync();
+	}
+
+	private void CancelForm()
+	{
+		showMemberForm = false;
+		editingMemberId = null;
+		errorMessage = "";
+		formMember = new MemberForm();
+	}
+
+	private class MemberRow
+	{
+		public int Id { get; set; }
+		public string Name { get; set; } = "";
+		public string Email { get; set; } = "";
+		public int? MembershipPlanId { get; set; }
+		public string Membership { get; set; } = "";
+		public string Status { get; set; } = "";
+	}
+
+	private class MemberForm
+	{
+		public string Name { get; set; } = "";
+		public string Email { get; set; } = "";
+		public int? MembershipPlanId { get; set; }
+		public MemberMembershipStatus Status { get; set; } = MemberMembershipStatus.Active;
+	}
 }

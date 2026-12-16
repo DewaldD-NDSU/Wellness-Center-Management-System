@@ -9,6 +9,10 @@ namespace Wellness_Center_Management_System.Models
 
         public int? LinkedHouseholdId { get; set; }
 
+        public int? MembershipPlanId { get; set; }
+
+        public MembershipPlan? MembershipPlan { get; set; }
+
 
 
         public void RequestCancellation()

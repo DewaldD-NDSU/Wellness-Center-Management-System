@@ -1,0 +1,141 @@
+@page "/register"
+@attribute [ExcludeFromInteractiveRouting]
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Authentication.Cookies
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject IPasswordHasher<User> PasswordHasher
+@inject NavigationManager Navigation
+
+<PageTitle>Sign up</PageTitle>
+
+<h1>Sign up</h1>
+
+<div style="max-width: 400px;">
+	@if (errorMessage is not null)
+	{
+		<div class="alert alert-danger">@errorMessage</div>
+	}
+
+	<EditForm Model="Input" FormName="register" OnValidSubmit="RegisterAsync" method="post">
+		<DataAnnotationsValidator />
+		<ValidationSummary class="text-danger" />
+
+		<div class="mb-3">
+			<label for="name" class="form-label">Full name</label>
+			<InputText id="name" class="form-control" @bind-Value="Input.Name" autocomplete="name" />
+		</div>
+
+		<div class="mb-3">
+			<label for="email" class="form-label">Email</label>
+			<InputText id="email" class="form-control" @bind-Value="Input.Email" autocomplete="username" />
+		</div>
+
+		<div class="mb-3">
+			<label for="phone" class="form-label">Phone (optional)</label>
+			<InputText id="phone" class="form-control" @bind-Value="Input.Phone" autocomplete="tel" />
+		</div>
+
+		<div class="mb-3">
+			<label for="password" class="form-label">Password</label>
+			<InputText id="password" type="password" class="form-control" @bind-Value="Input.Password" autocomplete="new-password" />
+		</div>
+
+		<div class="mb-3">
+			<label for="confirm" class="form-label">Confirm password</label>
+			<InputText id="confirm" type="password" class="form-control" @bind-Value="Input.ConfirmPassword" autocomplete="new-password" />
+		</div>
+
+		<button type="submit" class="btn btn-primary">Sign up</button>
+	</EditForm>
+
+	<p class="mt-3">
+		Already have an account?
+		<a href="@LoginUrl">Log in</a>
+	</p>
+</div>
+
+@code {
+	[CascadingParameter]
+	private HttpContext HttpContext { get; set; } = default!;
+
+	[SupplyParameterFromForm]
+	private RegisterModel Input { get; set; } = new();
+
+	[SupplyParameterFromQuery]
+	private string? ReturnUrl { get; set; }
+
+	private string? errorMessage;
+
+	private string LoginUrl =>
+		string.IsNullOrEmpty(ReturnUrl) ? "login" : $"login?ReturnUrl={Uri.EscapeDataString(ReturnUrl)}";
+
+	private async Task RegisterAsync()
+	{
+		var email = Input.Email.Trim();
+
+		await using var db = await DbFactory.CreateDbContextAsync();
+		if (await db.Users.AnyAsync(u => u.Email == email))
+		{
+			errorMessage = "An account with this email already exists.";
+			return;
+		}
+
+		// Self-registration always creates a Member; staff/admin accounts are created by an admin.
+		var member = new Member
+		{
+			Name = Input.Name.Trim(),
+			Email = email,
+			Phone = string.IsNullOrWhiteSpace(Input.Phone) ? null : Input.Phone.Trim(),
+			CreatedAt = DateTime.UtcNow,
+			UserType = "Member",
+			MembershipStatus = MemberMembershipStatus.Active
+		};
+		member.PasswordHash = PasswordHasher.HashPassword(member, Input.Password);
+
+		db.Members.Add(member);
+		try
+		{
+			await db.SaveChangesAsync();
+		}
+		catch (DbUpdateException)
+		{
+			errorMessage = "An account with this email already exists.";
+			return;
+		}
+
+		await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, AuthHelper.CreatePrincipal(member));
+
+		Navigation.NavigateTo(AuthHelper.IsLocalUrl(ReturnUrl) ? ReturnUrl! : "/", forceLoad: true);
+	}
+
+	private sealed class RegisterModel
+	{
+		[Required]
+		[StringLength(100, MinimumLength = 2)]
+		public string Name { get; set; } = string.Empty;
+
+		[Required]
+		[EmailAddress]
+		[StringLength(254)]
+		public string Email { get; set; } = string.Empty;
+
+		[Phone]
+		[StringLength(20)]
+		public string? Phone { get; set; }
+
+		[Required]
+		[StringLength(100, MinimumLength = 8, ErrorMessage = "The password must be at least 8 characters.")]
+		public string Password { get; set; } = string.Empty;
+
+		[Required]
+		[Compare(nameof(Password), ErrorMessage = "The passwords do not match.")]
+		[Display(Name = "Confirm password")]
+		public string ConfirmPassword { get; set; } = string.Empty;
+	}
+}

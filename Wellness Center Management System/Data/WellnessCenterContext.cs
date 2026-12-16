@@ -22,12 +22,28 @@ namespace Wellness_Center_Management_System.Data
         public DbSet<MaintenanceTicket> MaintenanceTickets { get; set; }
         public DbSet<PolicyConsent> PolicyConsents { get; set; }
         public DbSet<Household> Households { get; set; }
+        public DbSet<MembershipPlan> MembershipPlans { get; set; }
+        public DbSet<ServiceCatalog> ServiceCatalogs { get; set; }
+        public DbSet<ProgramSession> ProgramSessions { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
 
+            modelBuilder.Entity<MembershipPlan>().Property(p => p.Price).HasPrecision(18, 2);
+            modelBuilder.Entity<ServiceCatalog>().Property(s => s.Price).HasPrecision(18, 2);
+
+            modelBuilder.Entity<Member>()
+                .HasOne(m => m.MembershipPlan)
+                .WithMany()
+                .HasForeignKey(m => m.MembershipPlanId)
+                .OnDelete(DeleteBehavior.SetNull);
+
             // Configure TPH (Table-Per-Hierarchy) inheritance
+            modelBuilder.Entity<User>()
+                .HasIndex(u => u.Email)
+                .IsUnique();
+
             modelBuilder.Entity<User>()
                 .HasDiscriminator<string>("UserType")
                 .HasValue<Member>("Member")
