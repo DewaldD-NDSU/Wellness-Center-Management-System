@@ -153,6 +153,8 @@ namespace Wellness_Center_Management_System.Services
             };
             db.TrainerAppointments.Add(appointment);
             await db.SaveChangesAsync();
+            await NotificationEvents.QueueAppointmentBookedAsync(db, appointment);
+            await db.SaveChangesAsync();
             await transaction.CommitAsync();
 
             return new BookingResult(BookingOutcome.Booked, appointment.AppointmentId);
@@ -242,6 +244,7 @@ namespace Wellness_Center_Management_System.Services
             }
 
             appointment.CancelAppointment();
+            await NotificationEvents.QueueAppointmentCancelledAsync(db, appointment, actingUserId);
             await db.SaveChangesAsync();
             return AppointmentOutcome.Done;
         }

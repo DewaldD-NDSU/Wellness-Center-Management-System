@@ -1,0 +1,375 @@
+@page "/announcements"
+@attribute [Authorize(Roles = "Staff")]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Announcements</PageTitle>
+
+<h1>Announcements</h1>
+
+@if (isLoading)
+{
+	<p>Loading...</p>
+}
+else if (!isManager)
+{
+	<p class="text-danger">Only managers can send announcements.</p>
+}
+else
+{
+	<p>
+		Every announcement is added to each recipient's notifications and can also go out by email, text message and push.
+		Announcements can be shown as a banner at the top of every page. Emergency broadcasts use every channel,
+		ignore opt-outs and always show as a banner.
+	</p>
+
+	@if (!string.IsNullOrEmpty(message))
+	{
+		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")">@message</div>
+	}
+
+	<div class="card mb-4 @(form.IsEmergency ? "border-danger" : string.Empty)">
+		<div class="card-body">
+			<h2 class="h5">New announcement</h2>
+
+			<div class="mb-2">
+				<label class="form-label" for="title">Title</label>
+				<input id="title" class="form-control" maxlength="120" @bind="form.Title" @bind:event="oninput" />
+			</div>
+			<div class="mb-2">
+				<label class="form-label" for="text">Message</label>
+				<textarea id="text" class="form-control" rows="3" maxlength="1000" @bind="form.Message" @bind:event="oninput"></textarea>
+			</div>
+
+			<div class="row g-3 mb-2">
+				<div class="col-md-4">
+					<label class="form-label" for="audience">Send to</label>
+					<select id="audience" class="form-select" @bind="form.Audience">
+						<option value="@AnnouncementAudience.AllMembers">All members</option>
+						<option value="@AnnouncementAudience.ActiveMembers">Active members only</option>
+						<option value="@AnnouncementAudience.Staff">Staff</option>
+						<option value="@AnnouncementAudience.Everyone">Everyone (members and staff)</option>
+					</select>
+				</div>
+				<div class="col-md-4">
+					<label class="form-label" for="expires">Remove the banner at (optional)</label>
+					<input id="expires" class="form-control" type="datetime-local" disabled="@form.IsEmergency" @bind="form.ExpiresAt" />
+				</div>
+			</div>
+
+			<div class="mb-2">
+				<span class="me-3">Channels:</span>
+				<span class="badge text-bg-secondary me-3">In-app (always)</span>
+				<div class="form-check form-check-inline">
+					<input id="chEmail" class="form-check-input" type="checkbox" disabled="@form.IsEmergency" checked="@(form.IsEmergency || form.SendEmail)" @onchange="e => form.SendEmail = e.Value is true" />
+					<label class="form-check-label" for="chEmail">Email</label>
+				</div>
+				<div class="form-check form-check-inline">
+					<input id="chSms" class="form-check-input" type="checkbox" disabled="@form.IsEmergency" checked="@(form.IsEmergency || form.SendSms)" @onchange="e => form.SendSms = e.Value is true" />
+					<label class="form-check-label" for="chSms">Text message</label>
+				</div>
+				<div class="form-check form-check-inline">
+					<input id="chPush" class="form-check-input" type="checkbox" disabled="@form.IsEmergency" checked="@(form.IsEmergency || form.SendPush)" @onchange="e => form.SendPush = e.Value is true" />
+					<label class="form-check-label" for="chPush">Push</label>
+				</div>
+				<div class="form-check form-check-inline">
+					<input id="chBanner" class="form-check-input" type="checkbox" disabled="@form.IsEmergency" checked="@(form.IsEmergency || form.ShowBanner)" @onchange="e => form.ShowBanner = e.Value is true" />
+					<label class="form-check-label" for="chBanner">Banner on every page</label>
+				</div>
+			</div>
+
+			<div class="form-check mb-3">
+				<input id="emergency" class="form-check-input" type="checkbox" checked="@form.IsEmergency" @onchange="EmergencyChanged" />
+				<label class="form-check-label text-danger fw-bold" for="emergency">Emergency broadcast</label>
+			</div>
+
+			@if (confirming)
+			{
+				<div class="alert alert-warning">
+					This will immediately send @(form.IsEmergency ? "an emergency broadcast" : "the announcement") to
+					<strong>@AudienceName(form.Audience)</strong>@(form.IsEmergency ? " on every channel, ignoring their notification choices" : string.Empty).
+					<div class="mt-2">
+						<button class="btn btn-sm @(form.IsEmergency ? "btn-danger" : "btn-primary")" disabled="@isBusy" @onclick="SendAsync">Yes, send it</button>
+						<button class="btn btn-sm btn-outline-secondary" disabled="@isBusy" @onclick="() => confirming = false">Cancel</button>
+					</div>
+				</div>
+			}
+			else
+			{
+				<button class="btn @(form.IsEmergency ? "btn-danger" : "btn-primary")" disabled="@(isBusy || !FormIsFilled)" @onclick="() => confirming = true">
+					@(form.IsEmergency ? "Send emergency broadcast" : "Send announcement")
+				</button>
+			}
+		</div>
+	</div>
+
+	<h2 class="h4">Sent announcements</h2>
+	@if (rows.Count == 0)
+	{
+		<p>No announcements have been sent yet.</p>
+	}
+	else
+	{
+		<table class="table align-middle">
+			<thead>
+				<tr>
+					<th>Sent</th>
+					<th>Announcement</th>
+					<th>To</th>
+					<th>Channels</th>
+					<th>Delivery records</th>
+					<th>Banner</th>
+					<th></th>
+				</tr>
+			</thead>
+			<tbody>
+				@foreach (var row in rows)
+				{
+					var a = row.Announcement;
+					<tr>
+						<td>@BillingService.ToLocal(a.CreatedAt).ToString("MMM d, h:mm tt")<br /><small class="text-muted">@a.CreatedByName</small></td>
+						<td>
+							@if (a.IsEmergency)
+							{
+								<span class="badge text-bg-danger">Emergency</span>
+							}
+							<strong>@a.Title</strong><br />
+							<small>@a.Message</small>
+						</td>
+						<td>@AudienceName(a.Audience)<br /><small class="text-muted">@a.RecipientCount recipient(s)</small></td>
+						<td>@Channels(a)</td>
+						<td>
+							<span class="badge text-bg-success">@row.Sent sent</span>
+							@if (row.Pending > 0)
+							{
+								<span class="badge text-bg-secondary">@row.Pending waiting</span>
+							}
+							@if (row.Failed > 0)
+							{
+								<span class="badge text-bg-danger">@row.Failed failed</span>
+							}
+							@if (row.Skipped > 0)
+							{
+								<span class="badge text-bg-light border">@row.Skipped not sent</span>
+							}
+							<br /><small class="text-muted">@row.Read read in-app</small>
+						</td>
+						<td>@BannerStatus(a)</td>
+						<td class="text-nowrap">
+							<button class="btn btn-sm btn-outline-secondary" @onclick="() => ToggleDetailsAsync(a.AnnouncementId)">
+								@(openId == a.AnnouncementId ? "Hide records" : "Records")
+							</button>
+							@if (a.IsActive(DateTime.UtcNow) && (a.ShowBanner || a.IsEmergency))
+							{
+								<button class="btn btn-sm btn-outline-danger" disabled="@isBusy" @onclick="() => RetractAsync(a.AnnouncementId)">Remove banner</button>
+							}
+							@if (row.Failed > 0)
+							{
+								<button class="btn btn-sm btn-outline-primary" disabled="@isBusy" @onclick="() => RetryAsync(a.AnnouncementId)">Retry failed</button>
+							}
+						</td>
+					</tr>
+					@if (openId == a.AnnouncementId)
+					{
+						<tr>
+							<td colspan="7">
+								<table class="table table-sm mb-0">
+									<thead>
+										<tr><th>Recipient</th><th>Channel</th><th>Sent to</th><th>Status</th><th>Attempts</th><th>Last attempt</th><th>Detail</th></tr>
+									</thead>
+									<tbody>
+										@foreach (var d in details)
+										{
+											<tr>
+												<td>@d.Recipient</td>
+												<td>@d.Delivery.Channel</td>
+												<td>@(d.Delivery.Destination ?? "—")</td>
+												<td><span class="badge @StatusClass(d.Delivery.Status)">@d.Delivery.Status</span></td>
+												<td>@d.Delivery.Attempts</td>
+												<td>@(d.Delivery.LastAttemptAt is DateTime at ? BillingService.ToLocal(at).ToString("MMM d, h:mm tt") : "—")</td>
+												<td>@(d.Delivery.LastError ?? "")</td>
+											</tr>
+										}
+									</tbody>
+								</table>
+							</td>
+						</tr>
+					}
+				}
+			</tbody>
+		</table>
+	}
+}
+
+@code {
+	private sealed class AnnouncementForm
+	{
+		public string Title { get; set; } = string.Empty;
+		public string Message { get; set; } = string.Empty;
+		public AnnouncementAudience Audience { get; set; } = AnnouncementAudience.AllMembers;
+		public bool SendEmail { get; set; } = true;
+		public bool SendSms { get; set; }
+		public bool SendPush { get; set; } = true;
+		public bool ShowBanner { get; set; } = true;
+		public bool IsEmergency { get; set; }
+		public DateTime? ExpiresAt { get; set; }
+	}
+
+	private AnnouncementForm form = new();
+	private List<AnnouncementRow> rows = new();
+	private List<DeliveryRow> details = new();
+	private int? openId;
+	private int userId;
+	private bool isManager;
+	private bool isLoading = true;
+	private bool isBusy;
+	private bool confirming;
+	private string? message;
+	private bool messageIsError;
+
+	private bool FormIsFilled => form.Title.Trim().Length >= 3 && form.Message.Trim().Length >= 5;
+
+	protected override async Task OnInitializedAsync()
+	{
+		var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		int.TryParse(state.User.FindFirstValue(ClaimTypes.NameIdentifier), out userId);
+
+		await using var db = await DbFactory.CreateDbContextAsync();
+		isManager = await BillingAccess.IsManagerAsync(db, userId);
+		if (isManager)
+		{
+			rows = await NotificationService.GetAnnouncementsAsync(db);
+		}
+
+		isLoading = false;
+	}
+
+	private async Task LoadAsync()
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		rows = await NotificationService.GetAnnouncementsAsync(db);
+		details = openId is int id ? await NotificationService.GetDeliveriesAsync(db, id) : new();
+	}
+
+	private void EmergencyChanged(ChangeEventArgs e)
+	{
+		form.IsEmergency = e.Value is true;
+		confirming = false;
+	}
+
+	private async Task SendAsync()
+	{
+		isBusy = true;
+		try
+		{
+			// The picker gives a local time; it is stored in UTC like every other timestamp.
+			DateTime? expires = !form.IsEmergency && form.ExpiresAt is DateTime local
+				? DateTime.SpecifyKind(local, DateTimeKind.Local).ToUniversalTime()
+				: null;
+
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var (result, id) = await NotificationService.CreateAnnouncementAsync(db, userId, new AnnouncementInput(
+				form.Title, form.Message, form.Audience, form.SendEmail, form.SendSms, form.SendPush,
+				form.ShowBanner, form.IsEmergency, expires));
+
+			message = result.Message;
+			messageIsError = result.Outcome != NotificationOutcome.Done;
+			confirming = false;
+			if (!messageIsError)
+			{
+				form = new AnnouncementForm();
+				openId = id;
+				await LoadAsync();
+			}
+		}
+		finally
+		{
+			isBusy = false;
+		}
+	}
+
+	private async Task ToggleDetailsAsync(int announcementId)
+	{
+		openId = openId == announcementId ? null : announcementId;
+		await LoadAsync();
+	}
+
+	private async Task RetractAsync(int announcementId)
+	{
+		isBusy = true;
+		await using (var db = await DbFactory.CreateDbContextAsync())
+		{
+			var result = await NotificationService.RetractAsync(db, userId, announcementId);
+			message = result.Message;
+			messageIsError = result.Outcome != NotificationOutcome.Done;
+		}
+
+		await LoadAsync();
+		isBusy = false;
+	}
+
+	private async Task RetryAsync(int announcementId)
+	{
+		isBusy = true;
+		await using (var db = await DbFactory.CreateDbContextAsync())
+		{
+			var result = await NotificationService.RetryFailedAsync(db, userId, announcementId: announcementId);
+			message = result.Message;
+			messageIsError = result.Outcome != NotificationOutcome.Done;
+		}
+
+		await LoadAsync();
+		isBusy = false;
+	}
+
+	private static string AudienceName(AnnouncementAudience audience) => audience switch
+	{
+		AnnouncementAudience.AllMembers => "All members",
+		AnnouncementAudience.ActiveMembers => "Active members",
+		AnnouncementAudience.Staff => "Staff",
+		_ => "Everyone"
+	};
+
+	private static string Channels(Announcement a) =>
+		string.Join(", ", new[] { "In-app" }
+			.Concat(a.SendEmail ? new[] { "Email" } : Array.Empty<string>())
+			.Concat(a.SendSms ? new[] { "Text" } : Array.Empty<string>())
+			.Concat(a.SendPush ? new[] { "Push" } : Array.Empty<string>()));
+
+	private static string BannerStatus(Announcement a)
+	{
+		if (!a.ShowBanner && !a.IsEmergency)
+		{
+			return "Not shown";
+		}
+
+		if (a.RetractedAt is not null)
+		{
+			return "Removed";
+		}
+
+		if (a.ExpiresAt is DateTime end && end <= DateTime.UtcNow)
+		{
+			return "Ended";
+		}
+
+		return a.ExpiresAt is DateTime until
+			? $"Showing until {BillingService.ToLocal(until):MMM d, h:mm tt}"
+			: "Showing";
+	}
+
+	private static string StatusClass(DeliveryStatus status) => status switch
+	{
+		DeliveryStatus.Sent => "text-bg-success",
+		DeliveryStatus.Failed => "text-bg-danger",
+		DeliveryStatus.Skipped => "text-bg-light border",
+		_ => "text-bg-secondary"
+	};
+}

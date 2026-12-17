@@ -1,0 +1,94 @@
+@implements IDisposable
+
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+
+@* Facility announcements appear here, above every page. Emergencies stay until they are removed or expire. *@
+@foreach (var announcement in banners.Where(b => b.IsEmergency || !dismissed.Contains(b.AnnouncementId)))
+{
+	<div class="alert @(announcement.IsEmergency ? "alert-danger" : "alert-info") rounded-0 mb-0 d-flex justify-content-between align-items-start gap-3"
+		 role="@(announcement.IsEmergency ? "alert" : "status")">
+		<div>
+			<strong>@(announcement.IsEmergency ? "EMERGENCY: " : string.Empty)@announcement.Title</strong>
+			<span class="ms-1">@announcement.Message</span>
+		</div>
+		@if (!announcement.IsEmergency)
+		{
+			<button type="button" class="btn-close" aria-label="Dismiss" @onclick="() => dismissed.Add(announcement.AnnouncementId)"></button>
+		}
+	</div>
+}
+
+@code {
+	[CascadingParameter]
+	private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+	private readonly CancellationTokenSource cts = new();
+	private readonly HashSet<int> dismissed = new();
+	private List<Announcement> banners = new();
+	private bool isStaff;
+
+	protected override async Task OnInitializedAsync()
+	{
+		if (AuthenticationState is not null)
+		{
+			isStaff = (await AuthenticationState).User.IsInRole("Staff");
+		}
+
+		await LoadAsync();
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (firstRender)
+		{
+			_ = PollAsync();
+		}
+	}
+
+	private async Task LoadAsync()
+	{
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var active = await NotificationService.GetActiveBannersAsync(db);
+
+			// Announcements meant for staff only are not shown to the public.
+			banners = active.Where(a => a.Audience != AnnouncementAudience.Staff || isStaff).ToList();
+		}
+		catch (Exception)
+		{
+			// A banner problem must never break the page around it.
+		}
+	}
+
+	// A new announcement or emergency shows up within half a minute without a reload.
+	private async Task PollAsync()
+	{
+		using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+		try
+		{
+			while (await timer.WaitForNextTickAsync(cts.Token))
+			{
+				await InvokeAsync(async () =>
+				{
+					await LoadAsync();
+					StateHasChanged();
+				});
+			}
+		}
+		catch (OperationCanceledException)
+		{
+		}
+	}
+
+	public void Dispose()
+	{
+		cts.Cancel();
+		cts.Dispose();
+	}
+}

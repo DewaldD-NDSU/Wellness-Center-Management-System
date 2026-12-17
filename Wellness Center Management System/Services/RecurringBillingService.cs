@@ -120,7 +120,7 @@ namespace Wellness_Center_Management_System.Services
                 return new ScheduleResult(ScheduleOutcome.InvalidCard, token.Error ?? "The card could not be read.");
             }
 
-            db.BillingSchedules.Add(new BillingSchedule
+            var newSchedule = new BillingSchedule
             {
                 MemberId = memberId,
                 PlanId = plan.PlanId,
@@ -133,7 +133,10 @@ namespace Wellness_Center_Management_System.Services
                 CardBrand = token.Brand,
                 CardLast4 = token.Last4,
                 CreatedByStaffId = actingUserId
-            });
+            };
+            db.BillingSchedules.Add(newSchedule);
+            await NotificationEvents.QueueScheduleChangeAsync(db, newSchedule, "Recurring billing set up",
+                $"Your {plan.PlanName} membership will be billed {plan.Price:C} {plan.BillingFrequency.ToString().ToLowerInvariant()} to your {token.Brand} card ending {token.Last4}. The first charge is on {newSchedule.NextBillingDate:MMM d, yyyy}.");
             await db.SaveChangesAsync();
 
             return new ScheduleResult(ScheduleOutcome.Done,
@@ -263,6 +266,14 @@ namespace Wellness_Center_Management_System.Services
                     return new ScheduleResult(ScheduleOutcome.Invalid, "That status can't be set directly.");
             }
 
+            var (subject, body) = status switch
+            {
+                BillingScheduleStatus.Paused => ("Recurring billing paused", "Automatic billing for your membership has been paused. Contact the front desk with any questions."),
+                BillingScheduleStatus.Cancelled => ("Recurring billing stopped", "Automatic billing for your membership has been cancelled."),
+                _ => ("Recurring billing resumed", $"Automatic billing for your membership has resumed. The next charge is on {schedule.NextBillingDate:MMM d, yyyy}.")
+            };
+            await NotificationEvents.QueueScheduleChangeAsync(db, schedule, subject, body);
+
             return await SaveAsync(db, "Schedule updated.");
         }
 
@@ -294,6 +305,8 @@ namespace Wellness_Center_Management_System.Services
             schedule.PlanId = plan.PlanId;
             schedule.Amount = plan.Price;
             schedule.Frequency = plan.BillingFrequency;
+            await NotificationEvents.QueueScheduleChangeAsync(db, schedule, "Your billing amount changed",
+                $"Your recurring billing now follows the {plan.PlanName} plan: {plan.Price:C} {plan.BillingFrequency.ToString().ToLowerInvariant()}, starting with the charge on {schedule.NextBillingDate:MMM d, yyyy}.");
             return await SaveAsync(db, $"Schedule now follows the {plan.PlanName} plan: {plan.Price:C} {plan.BillingFrequency.ToString().ToLowerInvariant()}.");
         }
 
@@ -324,6 +337,8 @@ namespace Wellness_Center_Management_System.Services
             schedule.ConsecutiveFailures = 0;
             schedule.Status = BillingScheduleStatus.Active;
             schedule.LastResult = "Payment method updated";
+            await NotificationEvents.QueueScheduleChangeAsync(db, schedule, "Payment method updated",
+                $"The card used for your membership billing is now your {token.Brand} card ending {token.Last4}.");
             return await SaveAsync(db, $"Payment method updated to {token.Brand} ending {token.Last4}.");
         }
 

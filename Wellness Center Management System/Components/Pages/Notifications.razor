@@ -1,0 +1,211 @@
+@page "/notifications"
+@attribute [Authorize]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NotificationBadge Badge
+
+<PageTitle>Notifications</PageTitle>
+
+<h1>Notifications</h1>
+
+@if (isLoading)
+{
+	<p>Loading...</p>
+}
+else
+{
+	<p>
+		Reservation, appointment, membership and billing updates, reminders and facility announcements all land here.
+		Each message may also be sent by email, text message or push notification, depending on your choices below.
+	</p>
+
+	@if (!string.IsNullOrEmpty(message))
+	{
+		<div class="alert alert-success">@message</div>
+	}
+
+	<div class="card mb-4">
+		<div class="card-body">
+			<h2 class="h5">How should we reach you?</h2>
+			<div class="form-check form-check-inline">
+				<input id="prefEmail" class="form-check-input" type="checkbox" @bind="emailEnabled" />
+				<label class="form-check-label" for="prefEmail">Email</label>
+			</div>
+			<div class="form-check form-check-inline">
+				<input id="prefSms" class="form-check-input" type="checkbox" @bind="smsEnabled" />
+				<label class="form-check-label" for="prefSms">Text message</label>
+			</div>
+			<div class="form-check form-check-inline">
+				<input id="prefPush" class="form-check-input" type="checkbox" @bind="pushEnabled" />
+				<label class="form-check-label" for="prefPush">Push</label>
+			</div>
+			<button class="btn btn-sm btn-primary ms-3" @onclick="SavePreferencesAsync">Save</button>
+			<div class="form-text">
+				Messages always appear here. Emergency broadcasts are sent on every channel regardless of these choices.
+			</div>
+		</div>
+	</div>
+
+	<div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+		<div class="form-check">
+			<input id="unreadOnly" class="form-check-input" type="checkbox" checked="@unreadOnly" @onchange="UnreadOnlyChangedAsync" />
+			<label class="form-check-label" for="unreadOnly">Unread only</label>
+		</div>
+		<button class="btn btn-sm btn-outline-secondary" disabled="@(unreadCount == 0)" @onclick="MarkAllReadAsync">
+			Mark all as read (@unreadCount)
+		</button>
+	</div>
+
+	@if (items.Count == 0)
+	{
+		<p>@(unreadOnly ? "You're all caught up." : "You don't have any notifications yet.")</p>
+	}
+	else
+	{
+		@foreach (var item in items)
+		{
+			<div class="card mb-2 @(item.IsEmergency ? "border-danger" : item.ReadAt is null ? "border-primary" : string.Empty)">
+				<div class="card-body py-2">
+					<div class="d-flex justify-content-between align-items-start gap-3">
+						<div>
+							<span class="badge @CategoryClass(item.Category) me-1">@CategoryName(item.Category)</span>
+							<strong>@item.Subject</strong>
+							@if (item.ReadAt is null)
+							{
+								<span class="badge text-bg-primary ms-1">New</span>
+							}
+						</div>
+						<small class="text-muted text-nowrap">@BillingService.ToLocal(item.CreatedAt).ToString("MMM d, h:mm tt")</small>
+					</div>
+					<p class="mb-1 mt-1">@item.Body</p>
+					<div class="d-flex flex-wrap align-items-center gap-2">
+						@foreach (var delivery in item.Deliveries.OrderBy(d => d.Channel))
+						{
+							<span class="badge @DeliveryClass(delivery.Status)" title="@delivery.LastError">
+								@ChannelName(delivery.Channel): @DeliveryText(delivery)
+							</span>
+						}
+						@if (!string.IsNullOrEmpty(item.LinkUrl) && item.LinkUrl != "/notifications")
+						{
+							<a class="btn btn-sm btn-outline-primary" href="@item.LinkUrl.TrimStart('/')">Open</a>
+						}
+						@if (item.ReadAt is null)
+						{
+							<button class="btn btn-sm btn-outline-secondary" @onclick="() => MarkReadAsync(item.NotificationId)">Mark as read</button>
+						}
+					</div>
+				</div>
+			</div>
+		}
+	}
+}
+
+@code {
+	private List<Notification> items = new();
+	private bool isLoading = true;
+	private bool unreadOnly;
+	private int unreadCount;
+	private int userId;
+	private bool emailEnabled = true;
+	private bool smsEnabled;
+	private bool pushEnabled = true;
+	private string? message;
+
+	protected override async Task OnInitializedAsync()
+	{
+		var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		int.TryParse(state.User.FindFirstValue(ClaimTypes.NameIdentifier), out userId);
+
+		await using var db = await DbFactory.CreateDbContextAsync();
+		var pref = await NotificationService.GetPreferenceAsync(db, userId);
+		emailEnabled = pref.EmailEnabled;
+		smsEnabled = pref.SmsEnabled;
+		pushEnabled = pref.PushEnabled;
+
+		await LoadAsync();
+		isLoading = false;
+	}
+
+	private async Task LoadAsync()
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		items = await NotificationService.GetInboxAsync(db, userId, unreadOnly);
+		unreadCount = await NotificationService.CountUnreadAsync(db, userId);
+	}
+
+	private async Task UnreadOnlyChangedAsync(ChangeEventArgs e)
+	{
+		unreadOnly = e.Value is true;
+		await LoadAsync();
+	}
+
+	private async Task MarkReadAsync(int notificationId)
+	{
+		await using (var db = await DbFactory.CreateDbContextAsync())
+		{
+			await NotificationService.MarkReadAsync(db, userId, notificationId);
+		}
+
+		await LoadAsync();
+		Badge.Notify();
+	}
+
+	private async Task MarkAllReadAsync()
+	{
+		await using (var db = await DbFactory.CreateDbContextAsync())
+		{
+			await NotificationService.MarkAllReadAsync(db, userId);
+		}
+
+		await LoadAsync();
+		Badge.Notify();
+	}
+
+	private async Task SavePreferencesAsync()
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		await NotificationService.SavePreferenceAsync(db, userId, emailEnabled, smsEnabled, pushEnabled);
+		message = "Your notification choices were saved.";
+	}
+
+	private static string CategoryName(NotificationCategory category) => category switch
+	{
+		NotificationCategory.Waitlist => "Waitlist",
+		NotificationCategory.Emergency => "Emergency",
+		_ => category.ToString()
+	};
+
+	private static string CategoryClass(NotificationCategory category) => category switch
+	{
+		NotificationCategory.Emergency => "text-bg-danger",
+		NotificationCategory.Announcement => "text-bg-info",
+		NotificationCategory.Billing => "text-bg-warning",
+		NotificationCategory.Reminder => "text-bg-secondary",
+		_ => "text-bg-light border"
+	};
+
+	private static string ChannelName(DeliveryChannel channel) => channel == DeliveryChannel.Sms ? "Text" : channel.ToString();
+
+	private static string DeliveryClass(DeliveryStatus status) => status switch
+	{
+		DeliveryStatus.Sent => "text-bg-success",
+		DeliveryStatus.Failed => "text-bg-danger",
+		DeliveryStatus.Skipped => "text-bg-light border",
+		_ => "text-bg-secondary"
+	};
+
+	private static string DeliveryText(NotificationDelivery delivery) => delivery.Status switch
+	{
+		DeliveryStatus.Pending when delivery.Attempts > 0 => "will retry",
+		DeliveryStatus.Pending => "sending",
+		DeliveryStatus.Skipped => "not sent",
+		_ => delivery.Status.ToString().ToLowerInvariant()
+	};
+}

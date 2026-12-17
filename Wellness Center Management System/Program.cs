@@ -41,6 +41,17 @@ builder.Services.AddHostedService<Wellness_Center_Management_System.Services.Res
 // Starts approved holds, cancellations and plan changes on their effective date, and ends holds when they run out.
 builder.Services.AddHostedService<Wellness_Center_Management_System.Services.MembershipChangeWorker>();
 
+// Reminders, renewal notices and the send/retry queue for email, SMS and push. The channels are simulated (they only write to the
+// log); a real provider only needs to implement INotificationChannel.
+builder.Services.AddSingleton<Wellness_Center_Management_System.Services.Notifications.INotificationChannel,
+    Wellness_Center_Management_System.Services.Notifications.SimulatedEmailChannel>();
+builder.Services.AddSingleton<Wellness_Center_Management_System.Services.Notifications.INotificationChannel,
+    Wellness_Center_Management_System.Services.Notifications.SimulatedSmsChannel>();
+builder.Services.AddSingleton<Wellness_Center_Management_System.Services.Notifications.INotificationChannel,
+    Wellness_Center_Management_System.Services.Notifications.SimulatedPushChannel>();
+builder.Services.AddScoped<Wellness_Center_Management_System.Services.NotificationBadge>();
+builder.Services.AddHostedService<Wellness_Center_Management_System.Services.NotificationWorker>();
+
 // The external payment processor. Simulated in development; a real processor only needs to implement IPaymentGateway.
 builder.Services.AddSingleton<Wellness_Center_Management_System.Services.Payments.IPaymentGateway,
     Wellness_Center_Management_System.Services.Payments.SimulatedPaymentGateway>();

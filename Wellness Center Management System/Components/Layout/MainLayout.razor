@@ -12,6 +12,7 @@
             <AuthorizeView>
                 <Authorized>
                     <div class="d-flex align-items-center gap-3">
+                        <NotificationBell />
                         <span>
                             @* Only roles that can open the customer portal get a link to it. *@
                             <AuthorizeView Roles="Member,HouseholdAccount" Context="portalUser">
@@ -36,6 +37,8 @@
                 </NotAuthorized>
             </AuthorizeView>
         </div>
+
+        <AnnouncementBanner />
 
         <article class="content px-4">
             @Body

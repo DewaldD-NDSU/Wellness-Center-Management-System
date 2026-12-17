@@ -1,0 +1,189 @@
+@page "/delivery-log"
+@attribute [Authorize(Roles = "Staff")]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Delivery Log</PageTitle>
+
+<h1>Notification Delivery Log</h1>
+
+@if (isLoading)
+{
+	<p>Loading...</p>
+}
+else if (!isManager)
+{
+	<p class="text-danger">Only managers can view the delivery log.</p>
+}
+else
+{
+	<p>
+		Every email, text message and push notification is recorded here. A failed attempt is retried up to
+		@NotificationDelivery.MaxAttempts times with a growing delay; after that it stays failed until you retry it.
+	</p>
+
+	@if (!string.IsNullOrEmpty(message))
+	{
+		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")">@message</div>
+	}
+
+	<div class="d-flex flex-wrap gap-2 mb-3">
+		@foreach (var status in Enum.GetValues<DeliveryStatus>())
+		{
+			<span class="badge @StatusClass(status) fs-6">@status: @totals.GetValueOrDefault(status)</span>
+		}
+	</div>
+
+	<div class="d-flex flex-wrap align-items-end gap-3 mb-3">
+		<div>
+			<label class="form-label" for="status">Status</label>
+			<select id="status" class="form-select" @onchange="StatusChangedAsync">
+				<option value="">All</option>
+				@foreach (var status in Enum.GetValues<DeliveryStatus>())
+				{
+					<option value="@status" selected="@(statusFilter == status)">@status</option>
+				}
+			</select>
+		</div>
+		<div>
+			<label class="form-label" for="channel">Channel</label>
+			<select id="channel" class="form-select" @onchange="ChannelChangedAsync">
+				<option value="">All</option>
+				@foreach (var channel in Enum.GetValues<DeliveryChannel>())
+				{
+					<option value="@channel" selected="@(channelFilter == channel)">@channel</option>
+				}
+			</select>
+		</div>
+		<button class="btn btn-outline-primary" disabled="@(isBusy || totals.GetValueOrDefault(DeliveryStatus.Failed) == 0)" @onclick="() => RetryAsync(null)">
+			Retry all failed
+		</button>
+	</div>
+
+	@if (rows.Count == 0)
+	{
+		<p>No deliveries match.</p>
+	}
+	else
+	{
+		<table class="table table-sm align-middle">
+			<thead>
+				<tr>
+					<th>Created</th>
+					<th>Recipient</th>
+					<th>Message</th>
+					<th>Channel</th>
+					<th>Sent to</th>
+					<th>Status</th>
+					<th>Attempts</th>
+					<th>Detail</th>
+					<th></th>
+				</tr>
+			</thead>
+			<tbody>
+				@foreach (var row in rows)
+				{
+					var d = row.Delivery;
+					<tr>
+						<td>@BillingService.ToLocal(d.CreatedAt).ToString("MMM d, h:mm tt")</td>
+						<td>@row.Recipient</td>
+						<td>@row.Subject</td>
+						<td>@d.Channel</td>
+						<td>@(d.Destination ?? "—")</td>
+						<td><span class="badge @StatusClass(d.Status)">@d.Status</span></td>
+						<td>@d.Attempts</td>
+						<td>
+							@if (d.Status == DeliveryStatus.Pending && d.NextAttemptAt is DateTime next)
+							{
+								<span>Retry at @BillingService.ToLocal(next).ToString("h:mm:ss tt"). </span>
+							}
+							@d.LastError
+						</td>
+						<td>
+							@if (d.Status == DeliveryStatus.Failed)
+							{
+								<button class="btn btn-sm btn-outline-primary" disabled="@isBusy" @onclick="() => RetryAsync(d.DeliveryId)">Retry</button>
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	}
+}
+
+@code {
+	private List<DeliveryRow> rows = new();
+	private Dictionary<DeliveryStatus, int> totals = new();
+	private DeliveryStatus? statusFilter;
+	private DeliveryChannel? channelFilter;
+	private int userId;
+	private bool isManager;
+	private bool isLoading = true;
+	private bool isBusy;
+	private string? message;
+	private bool messageIsError;
+
+	protected override async Task OnInitializedAsync()
+	{
+		var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		int.TryParse(state.User.FindFirstValue(ClaimTypes.NameIdentifier), out userId);
+
+		await using var db = await DbFactory.CreateDbContextAsync();
+		isManager = await BillingAccess.IsManagerAsync(db, userId);
+		if (isManager)
+		{
+			await LoadAsync();
+		}
+
+		isLoading = false;
+	}
+
+	private async Task LoadAsync()
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		rows = await NotificationService.GetDeliveriesAsync(db, null, statusFilter, channelFilter);
+		totals = await NotificationService.GetDeliveryTotalsAsync(db);
+	}
+
+	private async Task StatusChangedAsync(ChangeEventArgs e)
+	{
+		statusFilter = Enum.TryParse<DeliveryStatus>(e.Value?.ToString(), out var status) ? status : null;
+		await LoadAsync();
+	}
+
+	private async Task ChannelChangedAsync(ChangeEventArgs e)
+	{
+		channelFilter = Enum.TryParse<DeliveryChannel>(e.Value?.ToString(), out var channel) ? channel : null;
+		await LoadAsync();
+	}
+
+	private async Task RetryAsync(int? deliveryId)
+	{
+		isBusy = true;
+		await using (var db = await DbFactory.CreateDbContextAsync())
+		{
+			var result = await NotificationService.RetryFailedAsync(db, userId, deliveryId);
+			message = result.Message;
+			messageIsError = result.Outcome != NotificationOutcome.Done;
+		}
+
+		await LoadAsync();
+		isBusy = false;
+	}
+
+	private static string StatusClass(DeliveryStatus status) => status switch
+	{
+		DeliveryStatus.Sent => "text-bg-success",
+		DeliveryStatus.Failed => "text-bg-danger",
+		DeliveryStatus.Skipped => "text-bg-light border",
+		_ => "text-bg-secondary"
+	};
+}

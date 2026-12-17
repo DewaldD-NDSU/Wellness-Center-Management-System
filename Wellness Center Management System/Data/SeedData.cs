@@ -833,6 +833,28 @@ namespace Wellness_Center_Management_System.Data
             EnsureAttendanceHistory(context);
             EnsureBilling(context);
             EnsureMembershipLifecycle(context);
+            EnsureNotifications(context);
+        }
+
+        // One sample facility announcement, sent through the real service so it has delivery records. Reminders and renewal
+        // notices for the sample data are created by the notification worker.
+        private static void EnsureNotifications(WellnessCenterContext context)
+        {
+            if (context.Announcements.Any())
+            {
+                return;
+            }
+
+            var admin = context.Staff.Where(s => s.Role == "Administrator").OrderBy(s => s.UserId).FirstOrDefault();
+            if (admin is null)
+            {
+                return;
+            }
+
+            Services.NotificationService.CreateAnnouncementAsync(context, admin.UserId, new Services.AnnouncementInput(
+                "Welcome to notifications",
+                "You'll now get confirmations, reminders and billing updates here, and facility news like this one. You can choose how we reach you on the Notifications page.",
+                AnnouncementAudience.AllMembers, true, false, true, true, false, null)).GetAwaiter().GetResult();
         }
 
         // Development data for holds, cancellations and plan changes: minimum terms on the plans, a contract start date for

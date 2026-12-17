@@ -381,6 +381,7 @@ namespace Wellness_Center_Management_System.Services
 
             try
             {
+                await NotificationEvents.QueuePaymentResultAsync(db, record, schedule);
                 await db.SaveChangesAsync();
             }
             catch (DbUpdateConcurrencyException)

@@ -773,6 +773,9 @@
                     r.ReservationId <= reservation.ReservationId)
                 : 0;
 
+            await NotificationEvents.QueueReservationBookedAsync(context, reservation, session);
+            await NotificationService.SaveQuietlyAsync(context);
+
             await transaction.CommitAsync();
 
             var localSession = classes

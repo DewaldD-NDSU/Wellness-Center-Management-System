@@ -50,18 +50,25 @@ namespace Wellness_Center_Management_System.Services
             var wasWaitlisted = reservation.Status == ReservationStatus.Waitlisted;
             reservation.CancelReservation();
 
-            var promoted = false;
+            Reservation? promotedReservation = null;
             if (!wasWaitlisted)
             {
                 // Only confirmed reservations count toward capacity; waitlisted ones never did.
                 session.ReservedCount = Math.Max(0, session.ReservedCount - 1);
-                promoted = await PromoteNextOnWaitlistAsync(db, session);
+                promotedReservation = await PromoteNextOnWaitlistAsync(db, session);
+            }
+
+            // Notifications are saved with the change they describe.
+            await NotificationEvents.QueueReservationCancelledAsync(db, reservation, session, wasWaitlisted);
+            if (promotedReservation is not null)
+            {
+                await NotificationEvents.QueueWaitlistPromotedAsync(db, promotedReservation, session);
             }
 
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
 
-            return new CancelResult(CancelOutcome.Cancelled, wasWaitlisted, promoted);
+            return new CancelResult(CancelOutcome.Cancelled, wasWaitlisted, promotedReservation is not null);
         }
 
         // A user can manage their own reservations, and the primary guardian can manage their household's dependents.
@@ -82,11 +89,11 @@ namespace Wellness_Center_Management_System.Services
         }
 
         // First come, first served by when they joined the waitlist; members who are no longer active are skipped.
-        private static async Task<bool> PromoteNextOnWaitlistAsync(WellnessCenterContext db, ProgramSession session)
+        private static async Task<Reservation?> PromoteNextOnWaitlistAsync(WellnessCenterContext db, ProgramSession session)
         {
             if (!session.CheckCapacity())
             {
-                return false;
+                return null;
             }
 
             var next = await (
@@ -101,12 +108,12 @@ namespace Wellness_Center_Management_System.Services
 
             if (next is null)
             {
-                return false;
+                return null;
             }
 
             next.Status = ReservationStatus.Confirmed;
             session.ReservedCount++;
-            return true;
+            return next;
         }
     }
 }

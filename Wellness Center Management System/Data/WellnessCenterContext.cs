@@ -33,6 +33,11 @@ namespace Wellness_Center_Management_System.Data
         public DbSet<BillingAdjustment> BillingAdjustments { get; set; }
         public DbSet<MembershipRequest> MembershipRequests { get; set; }
 
+        public DbSet<Notification> Notifications { get; set; }
+        public DbSet<NotificationDelivery> NotificationDeliveries { get; set; }
+        public DbSet<NotificationPreference> NotificationPreferences { get; set; }
+        public DbSet<Announcement> Announcements { get; set; }
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
@@ -57,6 +62,14 @@ namespace Wellness_Center_Management_System.Data
             modelBuilder.Entity<BillingSchedule>().HasIndex(s => new { s.Status, s.NextBillingDate });
             modelBuilder.Entity<BillingAdjustment>().HasIndex(a => a.TransactionId);
             modelBuilder.Entity<BillingAdjustment>().HasIndex(a => a.Status);
+            // The inbox reads a person's newest messages; the worker reads deliveries that are due; a dedupe key is used once per person.
+            modelBuilder.Entity<Notification>().HasIndex(n => new { n.UserId, n.CreatedAt });
+            modelBuilder.Entity<Notification>().HasIndex(n => n.AnnouncementId);
+            modelBuilder.Entity<Notification>().HasIndex(n => new { n.UserId, n.DedupeKey })
+                .IsUnique().HasFilter("[DedupeKey] IS NOT NULL");
+            modelBuilder.Entity<NotificationDelivery>().HasIndex(d => new { d.Status, d.NextAttemptAt });
+            modelBuilder.Entity<NotificationDelivery>().HasIndex(d => d.NotificationId);
+            modelBuilder.Entity<Announcement>().HasIndex(a => a.CreatedAt);
             modelBuilder.Entity<MembershipRequest>().HasIndex(r => new { r.MemberId, r.Status });
             modelBuilder.Entity<MembershipRequest>().HasIndex(r => new { r.Status, r.EffectiveDate });
 

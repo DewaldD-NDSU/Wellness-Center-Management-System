@@ -439,6 +439,10 @@ namespace Wellness_Center_Management_System.Services
                 return Conflict();
             }
 
+            await NotificationEvents.QueueMembershipRequestAsync(db, request,
+                assessment.NeedsApproval ? MembershipStage.Submitted : MembershipStage.AutoApproved);
+            await NotificationService.SaveQuietlyAsync(db);
+
             var id = request.RequestId;
             await ApplyDueAsync(db);
 
@@ -465,9 +469,14 @@ namespace Wellness_Center_Management_System.Services
 
             request.Status = MembershipRequestStatus.Withdrawn;
             request.ResultNote = "Withdrawn by the member.";
-            return await TrySaveAsync(db)
-                ? new MembershipResult(MembershipOutcome.Done, "Your request was withdrawn.")
-                : Conflict();
+            if (!await TrySaveAsync(db))
+            {
+                return Conflict();
+            }
+
+            await NotificationEvents.QueueMembershipRequestAsync(db, request, MembershipStage.Withdrawn);
+            await NotificationService.SaveQuietlyAsync(db);
+            return new MembershipResult(MembershipOutcome.Done, "Your request was withdrawn.");
         }
 
         // Ends a hold that is under way, so the membership (and billing) resume today.
@@ -520,9 +529,14 @@ namespace Wellness_Center_Management_System.Services
             if (!approve)
             {
                 request.Status = MembershipRequestStatus.Rejected;
-                return await TrySaveAsync(db)
-                    ? new MembershipResult(MembershipOutcome.Rejected, "Request rejected.")
-                    : Conflict();
+                if (!await TrySaveAsync(db))
+                {
+                    return Conflict();
+                }
+
+                await NotificationEvents.QueueMembershipRequestAsync(db, request, MembershipStage.Rejected);
+                await NotificationService.SaveQuietlyAsync(db);
+                return new MembershipResult(MembershipOutcome.Rejected, "Request rejected.");
             }
 
             // The member may have waited a while: dates in the past move to today, keeping a hold's length.
@@ -539,6 +553,9 @@ namespace Wellness_Center_Management_System.Services
             {
                 return Conflict();
             }
+
+            await NotificationEvents.QueueMembershipRequestAsync(db, request, MembershipStage.Approved);
+            await NotificationService.SaveQuietlyAsync(db);
 
             await ApplyDueAsync(db);
             var saved = await db.MembershipRequests.AsNoTracking().FirstAsync(r => r.RequestId == requestId);
@@ -641,6 +658,11 @@ namespace Wellness_Center_Management_System.Services
                         await ApplyPlanChangeAsync(db, request, member, schedules, today);
                         break;
                 }
+            }
+
+            if (member is not null)
+            {
+                await NotificationEvents.QueueMembershipRequestAsync(db, request, MembershipStage.Applied);
             }
 
             if (await TrySaveAsync(db))

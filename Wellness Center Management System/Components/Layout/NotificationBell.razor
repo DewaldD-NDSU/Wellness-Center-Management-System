@@ -1,0 +1,91 @@
+@implements IDisposable
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NotificationBadge Badge
+
+<a href="notifications" title="@(unread == 0 ? "Notifications" : $"{unread} unread notification(s)")">
+	Notifications
+	@if (unread > 0)
+	{
+		<span class="badge rounded-pill text-bg-danger">@(unread > 99 ? "99+" : unread.ToString())</span>
+	}
+</a>
+
+@code {
+	private readonly CancellationTokenSource cts = new();
+	private int unread;
+	private int? userId;
+
+	protected override async Task OnInitializedAsync()
+	{
+		var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		userId = int.TryParse(state.User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
+		await LoadAsync();
+		Badge.Changed += OnBadgeChanged;
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (firstRender)
+		{
+			_ = PollAsync();
+		}
+	}
+
+	private async Task LoadAsync()
+	{
+		if (userId is not int id)
+		{
+			return;
+		}
+
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			unread = await NotificationService.CountUnreadAsync(db, id);
+		}
+		catch (Exception)
+		{
+			// The count is only a convenience; keep the old number if the database can't be reached.
+		}
+	}
+
+	private void OnBadgeChanged() => _ = InvokeAsync(async () =>
+	{
+		await LoadAsync();
+		StateHasChanged();
+	});
+
+	// New notifications show up within half a minute without a page reload.
+	private async Task PollAsync()
+	{
+		using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+		try
+		{
+			while (await timer.WaitForNextTickAsync(cts.Token))
+			{
+				await InvokeAsync(async () =>
+				{
+					await LoadAsync();
+					StateHasChanged();
+				});
+			}
+		}
+		catch (OperationCanceledException)
+		{
+		}
+	}
+
+	public void Dispose()
+	{
+		Badge.Changed -= OnBadgeChanged;
+		cts.Cancel();
+		cts.Dispose();
+	}
+}

@@ -225,6 +225,7 @@ namespace Wellness_Center_Management_System.Services
 
             adjustment.Status = AdjustmentStatus.Approved;
             adjustment.DecidedAt ??= DateTime.UtcNow;
+            await NotificationEvents.QueueAdjustmentAppliedAsync(db, adjustment, record);
 
             var failed = await SaveAsync(db);
             return failed ?? new AdjustmentResult(AdjustmentOutcome.Applied, $"{Describe(adjustment.Type)} of {adjustment.Amount:C} approved and applied.");
