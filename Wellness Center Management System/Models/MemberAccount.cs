@@ -15,6 +15,10 @@ namespace Wellness_Center_Management_System.Models
 
         public MembershipPlan? MembershipPlan { get; set; }
 
+        // When the current contract term began. Moves forward by the length of any hold, so a hold pauses the term.
+        [DataType(DataType.Date)]
+        public DateTime? ContractStartDate { get; set; }
+
         // Accounts created before this was collected hold DateTime.MinValue; see AgeHelper.HasDateOfBirth.
         [Required]
         [DataType(DataType.Date)]

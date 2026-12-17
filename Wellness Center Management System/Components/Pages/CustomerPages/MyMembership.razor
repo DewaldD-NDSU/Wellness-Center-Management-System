@@ -1,0 +1,524 @@
+@page "/my-membership"
+@attribute [Authorize(Roles = "Member")]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>My Membership</PageTitle>
+
+<h1>My Membership</h1>
+
+@if (isLoading)
+{
+	<p>Loading your membership...</p>
+}
+else if (!string.IsNullOrEmpty(errorMessage))
+{
+	<p class="text-danger">@errorMessage</p>
+}
+else if (overview is not null)
+{
+	var member = overview.Member;
+
+	@if (!string.IsNullOrEmpty(message))
+	{
+		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")" role="alert">@message</div>
+	}
+
+	@if (overview.Plan is null)
+	{
+		<p>You don't have a membership plan yet. <a href="select-membership">Choose a plan</a> to get started.</p>
+	}
+	else
+	{
+		<div class="dashboard-cards mb-3">
+			<div class="dashboard-card">
+				<p>Plan</p>
+				<h2>@overview.Plan.PlanName</h2>
+				<span>@overview.Plan.Price.ToString("C") @overview.Plan.BillingFrequency.ToString().ToLowerInvariant()</span>
+			</div>
+			<div class="dashboard-card">
+				<p>Status</p>
+				<h2>@member.MembershipStatus</h2>
+				<span>@StatusNote(overview)</span>
+			</div>
+			<div class="dashboard-card">
+				<p>Agreement</p>
+				<h2>@(overview.ContractEnd is null ? "Month-to-month" : overview.ContractEnd.Value.ToString("MMM d, yyyy"))</h2>
+				<span>
+					@if (overview.ContractEnd is null)
+					{
+						<text>No minimum term</text>
+					}
+					else
+					{
+						<text>@(overview.InCommitment ? "Contract runs until" : "Minimum term completed") (@overview.Plan.MinimumCommitmentMonths month term)</text>
+					}
+				</span>
+			</div>
+			<div class="dashboard-card">
+				<p>Balance due</p>
+				<h2>@overview.OutstandingDue.ToString("C")</h2>
+				<span>@(overview.Schedule is null ? "No recurring billing" : $"Next bill {overview.Schedule.NextBillingDate:MMM d, yyyy}")</span>
+			</div>
+		</div>
+
+		@if (overview.OpenRequest is { } open)
+		{
+			<div class="alert alert-info">
+				<strong>@TypeName(open.Type) request: @StatusName(open.Status)</strong><br />
+				@Summary(open)
+				<div class="mt-2">
+					@if (open.Status == MembershipRequestStatus.InEffect)
+					{
+						<button class="btn btn-sm btn-primary" disabled="@isBusy" @onclick="EndHoldAsync">End hold now</button>
+					}
+					else
+					{
+						<button class="btn btn-sm btn-outline-secondary" disabled="@isBusy" @onclick="() => WithdrawAsync(open.RequestId)">Withdraw request</button>
+					}
+				</div>
+			</div>
+		}
+
+		@if (member.MembershipStatus == MemberMembershipStatus.Inactive)
+		{
+			<p>Your membership is inactive. Please see the front desk if you'd like to rejoin.</p>
+		}
+		else if (overview.OpenRequest is null || overview.OpenRequest.Status == MembershipRequestStatus.InEffect)
+		{
+			<h2 class="h4">What would you like to do?</h2>
+			<div class="btn-group mb-3" role="group">
+				@if (member.MembershipStatus == MemberMembershipStatus.Active && overview.OpenRequest is null)
+				{
+					<button class="btn @ModeClass(Mode.Hold)" @onclick="() => ChooseAsync(Mode.Hold)">Put on hold</button>
+					<button class="btn @ModeClass(Mode.Change)" @onclick="() => ChooseAsync(Mode.Change)">Change plan</button>
+				}
+				@if (overview.OpenRequest is null)
+				{
+					<button class="btn @ModeClass(Mode.Cancel)" @onclick="() => ChooseAsync(Mode.Cancel)">Cancel membership</button>
+				}
+			</div>
+
+			@if (mode == Mode.Hold)
+			{
+				<div class="border rounded p-3 mb-3" style="max-width: 640px;">
+					<h3 class="h5">Request a membership hold</h3>
+					<p class="text-muted">
+						A hold pauses your dues and your contract term for @MembershipPolicy.HoldMinDays to @MembershipPolicy.HoldMaxDays days
+						(up to @MembershipPolicy.HoldYearlyLimitDays days in 12 months, @overview.HeldDaysLastYear used). You can end it early at any time.
+					</p>
+					<div class="row g-2 mb-2">
+						<div class="col-6">
+							<label class="form-label" for="holdStart">Hold starts</label>
+							<input id="holdStart" type="date" class="form-control" @bind="holdStart" @bind:format="yyyy-MM-dd" @bind:after="AssessAsync" />
+						</div>
+						<div class="col-6">
+							<label class="form-label" for="holdEnd">Membership resumes</label>
+							<input id="holdEnd" type="date" class="form-control" @bind="holdEnd" @bind:format="yyyy-MM-dd" @bind:after="AssessAsync" />
+						</div>
+					</div>
+					@if (assessment is not null)
+					{
+						<p class="mb-2">Length: <strong>@((holdEnd.Date - holdStart.Date).Days) days</strong></p>
+					}
+					<AssessmentPanel Assessment="assessment" />
+					<div class="mb-2">
+						<label class="form-label" for="holdReason">Reason (optional)</label>
+						<textarea id="holdReason" class="form-control" rows="2" maxlength="500" @bind="reason"></textarea>
+					</div>
+					<button class="btn btn-primary" disabled="@(isBusy || assessment is not { Eligible: true })" @onclick="SubmitAsync">
+						@(assessment?.NeedsApproval == true ? "Send for approval" : "Start hold")
+					</button>
+				</div>
+			}
+			else if (mode == Mode.Change)
+			{
+				<div class="border rounded p-3 mb-3">
+					<h3 class="h5">Change your plan</h3>
+					<p class="text-muted">
+						Upgrades start today, and you pay the difference for the rest of the current billing period.
+						Moving to a lower plan starts with your next bill.
+					</p>
+					<table class="table align-middle">
+						<thead>
+							<tr>
+								<th></th>
+								<th>Plan</th>
+								<th>Price</th>
+								<th>Per month</th>
+								<th>Compared with yours</th>
+								<th>Minimum term</th>
+								<th>Includes</th>
+							</tr>
+						</thead>
+						<tbody>
+							@foreach (var option in options)
+							{
+								var plan = option.Plan;
+								var isCurrent = plan.PlanId == overview.Plan.PlanId;
+								<tr class="@(selectedPlanId == plan.PlanId ? "table-active" : null)">
+									<td>
+										@if (!isCurrent)
+										{
+											<input type="radio" name="plan" class="form-check-input" id="plan-@plan.PlanId"
+												   checked="@(selectedPlanId == plan.PlanId)" @onchange="() => SelectPlanAsync(plan.PlanId)" />
+										}
+									</td>
+									<td><label for="plan-@plan.PlanId">@plan.PlanName</label> @if (isCurrent) { <span class="badge bg-secondary">Current</span> }</td>
+									<td>@plan.Price.ToString("C") <small class="text-muted">@plan.BillingFrequency.ToString().ToLowerInvariant()</small></td>
+									<td>@option.MonthlyEquivalent.ToString("C")</td>
+									<td>
+										@if (isCurrent)
+										{
+											<span class="text-muted">—</span>
+										}
+										else
+										{
+											<span class="@(option.MonthlyDifference > 0 ? "text-danger" : option.MonthlyDifference < 0 ? "text-success" : "text-muted")">
+												@(option.MonthlyDifference == 0 ? "Same price" : $"{(option.MonthlyDifference > 0 ? "+" : "-")}{Math.Abs(option.MonthlyDifference):C} / month")
+											</span>
+											<span class="badge @(option.Kind == PlanChangeKind.Upgrade ? "bg-success" : option.Kind == PlanChangeKind.Downgrade ? "bg-warning text-dark" : "bg-secondary")">@option.Kind</span>
+										}
+									</td>
+									<td>@(plan.MinimumCommitmentMonths == 0 ? "None" : $"{plan.MinimumCommitmentMonths} months")</td>
+									<td><small>@string.Join(", ", plan.IncludedBenefits)</small></td>
+								</tr>
+							}
+						</tbody>
+					</table>
+
+					@if (assessment is not null && selectedPlanId is not null)
+					{
+						<div style="max-width: 640px;">
+							@if (assessment.ToPlan is not null && assessment.Eligible)
+							{
+								<p class="mb-1">
+									<strong>@overview.Plan.PlanName to @assessment.ToPlan.PlanName</strong>,
+									@(assessment.EffectiveDate.Date == DateTime.Today ? "effective today" : $"effective {assessment.EffectiveDate:MMM d, yyyy} (your next bill)").
+								</p>
+								@if (assessment.Proration > 0)
+								{
+									<p class="mb-1">Prorated difference due now for the rest of this billing period: <strong>@assessment.Proration.ToString("C")</strong>. It is added to your account balance.</p>
+								}
+								@if (overview.Schedule is not null)
+								{
+									<p class="mb-1">Your recurring bill changes to <strong>@assessment.ToPlan.Price.ToString("C") @assessment.ToPlan.BillingFrequency.ToString().ToLowerInvariant()</strong>.</p>
+								}
+								<p class="mb-2">A new @(assessment.ToPlan.MinimumCommitmentMonths == 0 ? "month-to-month agreement" : $"{assessment.ToPlan.MinimumCommitmentMonths}-month agreement") starts when the change takes effect.</p>
+							}
+							<AssessmentPanel Assessment="assessment" />
+							<div class="mb-2">
+								<label class="form-label" for="changeReason">Reason (optional)</label>
+								<textarea id="changeReason" class="form-control" rows="2" maxlength="500" @bind="reason"></textarea>
+							</div>
+							<button class="btn btn-primary" disabled="@(isBusy || !assessment.Eligible)" @onclick="SubmitAsync">
+								@(assessment.NeedsApproval ? "Send for approval" : "Confirm change")
+							</button>
+						</div>
+					}
+				</div>
+			}
+			else if (mode == Mode.Cancel)
+			{
+				<div class="border rounded p-3 mb-3" style="max-width: 640px;">
+					<h3 class="h5">Request cancellation</h3>
+					<p class="text-muted">Cancelling stops recurring billing and makes your membership inactive on the date you choose.</p>
+					@if (overview.DependentCount > 0)
+					{
+						<div class="alert alert-warning">
+							Your household's dependents use your membership, so they will lose access too.
+						</div>
+					}
+					<div class="mb-2" style="max-width: 240px;">
+						<label class="form-label" for="cancelDate">Cancel on</label>
+						<input id="cancelDate" type="date" class="form-control" @bind="cancelDate" @bind:format="yyyy-MM-dd" @bind:after="AssessAsync" />
+					</div>
+					<AssessmentPanel Assessment="assessment" />
+					<div class="mb-2">
+						<label class="form-label" for="cancelReason">Reason (optional)</label>
+						<textarea id="cancelReason" class="form-control" rows="2" maxlength="500" @bind="reason"></textarea>
+					</div>
+					@if (!confirmingCancel)
+					{
+						<button class="btn btn-outline-danger" disabled="@(isBusy || assessment is not { Eligible: true })" @onclick="() => confirmingCancel = true">
+							Cancel my membership
+						</button>
+					}
+					else
+					{
+						<p class="mb-2"><strong>Are you sure?</strong> @(assessment?.NeedsApproval == true ? "Your request will be sent to a manager." : "This will take effect on the date above.")</p>
+						<button class="btn btn-danger btn-sm" disabled="@isBusy" @onclick="SubmitAsync">Yes, @(assessment?.NeedsApproval == true ? "send request" : "cancel")</button>
+						<button class="btn btn-link btn-sm" @onclick="() => confirmingCancel = false">Keep my membership</button>
+					}
+				</div>
+			}
+		}
+		else if (overview.OpenRequest is not null)
+		{
+			<p class="text-muted">You can start another request once this one is finished or withdrawn.</p>
+		}
+	}
+
+	@if (overview.History.Count > 0)
+	{
+		<h2 class="h4 mt-4">Request history</h2>
+		<table class="table">
+			<thead>
+				<tr><th>Requested</th><th>Type</th><th>Details</th><th>Status</th><th>Decision</th></tr>
+			</thead>
+			<tbody>
+				@foreach (var request in overview.History)
+				{
+					<tr>
+						<td>@BillingService.ToLocal(request.RequestedAt).ToString("MMM d, yyyy")</td>
+						<td>@TypeName(request.Type)</td>
+						<td>
+							@Summary(request)
+							@if (!string.IsNullOrEmpty(request.ResultNote))
+							{
+								<br /><small class="text-muted">@request.ResultNote</small>
+							}
+						</td>
+						<td><span class="badge @StatusBadge(request.Status)">@StatusName(request.Status)</span></td>
+						<td>
+							@(request.DecidedByName ?? "—")
+							@if (!string.IsNullOrEmpty(request.DecisionNote))
+							{
+								<br /><small>@request.DecisionNote</small>
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	}
+}
+
+@code {
+	private enum Mode { None, Hold, Change, Cancel }
+
+	private MembershipOverview? overview;
+	private List<PlanOption> options = new();
+	private MembershipAssessment? assessment;
+	private bool isLoading = true;
+	private bool isBusy;
+	private string? errorMessage;
+	private string? message;
+	private bool messageIsError;
+	private int userId;
+
+	private Mode mode;
+	private DateTime holdStart = DateTime.Today;
+	private DateTime holdEnd = DateTime.Today.AddDays(30);
+	private DateTime cancelDate = DateTime.Today;
+	private int? selectedPlanId;
+	private string reason = string.Empty;
+	private bool confirmingCancel;
+
+	protected override async Task OnInitializedAsync()
+	{
+		var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		if (!int.TryParse(authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out userId))
+		{
+			errorMessage = "Unable to identify your account.";
+			isLoading = false;
+			return;
+		}
+
+		await LoadAsync();
+	}
+
+	private async Task LoadAsync()
+	{
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+
+			// Bring anything that is due up to date first, so the page never shows a stale status.
+			await MembershipChangeService.ApplyDueAsync(db);
+
+			overview = await MembershipChangeService.GetOverviewAsync(db, userId);
+			if (overview is null)
+			{
+				errorMessage = "A member account could not be found.";
+				return;
+			}
+
+			options = await MembershipChangeService.GetPlanOptionsAsync(db, userId);
+		}
+		catch (Exception)
+		{
+			errorMessage = "We couldn't load your membership. Please try again.";
+		}
+		finally
+		{
+			isLoading = false;
+		}
+	}
+
+	private async Task ChooseAsync(Mode chosen)
+	{
+		mode = chosen;
+		message = null;
+		reason = string.Empty;
+		confirmingCancel = false;
+		selectedPlanId = null;
+		assessment = null;
+		await AssessAsync();
+	}
+
+	private async Task SelectPlanAsync(int planId)
+	{
+		selectedPlanId = planId;
+		await AssessAsync();
+	}
+
+	private async Task AssessAsync()
+	{
+		confirmingCancel = false;
+		await using var db = await DbFactory.CreateDbContextAsync();
+		assessment = mode switch
+		{
+			Mode.Hold => await MembershipChangeService.EvaluateHoldAsync(db, userId, holdStart, holdEnd),
+			Mode.Cancel => await MembershipChangeService.EvaluateCancellationAsync(db, userId, cancelDate),
+			Mode.Change when selectedPlanId is int planId => await MembershipChangeService.EvaluatePlanChangeAsync(db, userId, planId),
+			_ => null
+		};
+	}
+
+	private async Task SubmitAsync()
+	{
+		if (isBusy)
+		{
+			return;
+		}
+
+		isBusy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var result = mode switch
+			{
+				Mode.Hold => await MembershipChangeService.RequestHoldAsync(db, userId, holdStart, holdEnd, reason),
+				Mode.Cancel => await MembershipChangeService.RequestCancellationAsync(db, userId, cancelDate, reason),
+				Mode.Change when selectedPlanId is int planId => await MembershipChangeService.RequestPlanChangeAsync(db, userId, planId, reason),
+				_ => new MembershipResult(MembershipOutcome.Invalid, "Choose what you would like to do.")
+			};
+
+			Report(result);
+			if (result.Outcome is MembershipOutcome.Submitted or MembershipOutcome.Approved)
+			{
+				mode = Mode.None;
+				assessment = null;
+				confirmingCancel = false;
+			}
+
+			await LoadAsync();
+		}
+		catch (Exception)
+		{
+			message = "Your request couldn't be saved. Please try again.";
+			messageIsError = true;
+		}
+		finally
+		{
+			isBusy = false;
+		}
+	}
+
+	private async Task WithdrawAsync(int requestId)
+	{
+		await RunAsync(db => MembershipChangeService.WithdrawAsync(db, userId, requestId));
+	}
+
+	private async Task EndHoldAsync()
+	{
+		await RunAsync(db => MembershipChangeService.EndHoldEarlyAsync(db, userId));
+	}
+
+	private async Task RunAsync(Func<WellnessCenterContext, Task<MembershipResult>> action)
+	{
+		if (isBusy)
+		{
+			return;
+		}
+
+		isBusy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			Report(await action(db));
+			await LoadAsync();
+		}
+		catch (Exception)
+		{
+			message = "That couldn't be completed. Please try again.";
+			messageIsError = true;
+		}
+		finally
+		{
+			isBusy = false;
+		}
+	}
+
+	private void Report(MembershipResult result)
+	{
+		message = result.Message;
+		messageIsError = result.Outcome is not (MembershipOutcome.Submitted or MembershipOutcome.Approved or MembershipOutcome.Done or MembershipOutcome.Rejected);
+	}
+
+	private string ModeClass(Mode candidate) => mode == candidate ? "btn-primary" : "btn-outline-primary";
+
+	private static string StatusNote(MembershipOverview overview) => overview.Member.MembershipStatus switch
+	{
+		MemberMembershipStatus.Holding when overview.OpenRequest is { Type: MembershipRequestType.Hold } hold => $"On hold until {hold.EndDate:MMM d, yyyy}",
+		MemberMembershipStatus.Holding => "On hold",
+		MemberMembershipStatus.Inactive => "Not active",
+		_ => "In good standing"
+	};
+
+	private static string TypeName(MembershipRequestType type) => type switch
+	{
+		MembershipRequestType.Hold => "Hold",
+		MembershipRequestType.Cancellation => "Cancellation",
+		_ => "Plan change"
+	};
+
+	private static string StatusName(MembershipRequestStatus status) => status switch
+	{
+		MembershipRequestStatus.Pending => "Awaiting approval",
+		MembershipRequestStatus.Approved => "Approved, not started",
+		MembershipRequestStatus.InEffect => "In progress",
+		_ => status.ToString()
+	};
+
+	private static string StatusBadge(MembershipRequestStatus status) => status switch
+	{
+		MembershipRequestStatus.Pending => "bg-warning text-dark",
+		MembershipRequestStatus.Approved => "bg-info text-dark",
+		MembershipRequestStatus.InEffect => "bg-primary",
+		MembershipRequestStatus.Completed => "bg-success",
+		MembershipRequestStatus.Rejected => "bg-danger",
+		_ => "bg-secondary"
+	};
+
+	private string Summary(MembershipRequest request) => request.Type switch
+	{
+		MembershipRequestType.Hold => $"{request.EffectiveDate:MMM d, yyyy} to {request.EndDate:MMM d, yyyy} ({request.HoldDays} days)",
+		MembershipRequestType.Cancellation => $"Cancel on {request.EffectiveDate:MMM d, yyyy}" + (request.EarlyTerminationFee > 0 ? $", early termination fee {request.EarlyTerminationFee:C}" : string.Empty),
+		_ => $"{PlanName(request.FromPlanId)} to {PlanName(request.ToPlanId)} on {request.EffectiveDate:MMM d, yyyy}"
+			+ (request.MonthlyPriceAfter != request.MonthlyPriceBefore
+				? $" ({(request.MonthlyPriceAfter > request.MonthlyPriceBefore ? "+" : "-")}{Math.Abs(request.MonthlyPriceAfter - request.MonthlyPriceBefore):C}/month)"
+				: string.Empty)
+	};
+
+	private string PlanName(int? planId) =>
+		planId is int id && overview is not null ? overview.PlanNames.GetValueOrDefault(id, "Removed plan") : "No plan";
+}

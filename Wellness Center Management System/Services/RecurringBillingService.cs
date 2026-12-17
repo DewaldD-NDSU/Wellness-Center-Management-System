@@ -155,6 +155,7 @@ namespace Wellness_Center_Management_System.Services
             var due = await db.BillingSchedules
                 .Where(s => (s.Status == BillingScheduleStatus.Active || s.Status == BillingScheduleStatus.PastDue)
                     && s.NextBillingDate <= today
+                    && db.Members.Any(m => m.UserId == s.MemberId && m.MembershipStatus == MemberMembershipStatus.Active)
                     && (onlyScheduleId == null || s.ScheduleId == onlyScheduleId))
                 .OrderBy(s => s.NextBillingDate)
                 .ToListAsync();

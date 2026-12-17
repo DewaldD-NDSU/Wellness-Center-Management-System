@@ -460,6 +460,9 @@ namespace Wellness_Center_Management_System.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int>("MinimumCommitmentMonths")
+                        .HasColumnType("int");
+
                     b.Property<string>("PlanName")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -475,6 +478,96 @@ namespace Wellness_Center_Management_System.Migrations
                     b.HasKey("PlanId");
 
                     b.ToTable("MembershipPlans");
+                });
+
+            modelBuilder.Entity("Wellness_Center_Management_System.Models.MembershipRequest", b =>
+                {
+                    b.Property<int>("RequestId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("RequestId"));
+
+                    b.Property<DateTime?>("AppliedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ApprovalReasons")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("DecidedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("DecidedById")
+                        .HasColumnType("int");
+
+                    b.Property<string>("DecidedByName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("DecisionNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<decimal>("EarlyTerminationFee")
+                        .HasColumnType("decimal(18, 2)");
+
+                    b.Property<DateTime>("EffectiveDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("EndDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("FromPlanId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MemberId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("MonthlyPriceAfter")
+                        .HasColumnType("decimal(18, 2)");
+
+                    b.Property<decimal>("MonthlyPriceBefore")
+                        .HasColumnType("decimal(18, 2)");
+
+                    b.Property<bool>("NeededApproval")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal>("ProrationCharge")
+                        .HasColumnType("decimal(18, 2)");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime>("RequestedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ResultNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("ToPlanId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("int");
+
+                    b.HasKey("RequestId");
+
+                    b.HasIndex("MemberId", "Status");
+
+                    b.HasIndex("Status", "EffectiveDate");
+
+                    b.ToTable("MembershipRequests");
                 });
 
             modelBuilder.Entity("Wellness_Center_Management_System.Models.PolicyConsent", b =>
@@ -769,6 +862,9 @@ namespace Wellness_Center_Management_System.Migrations
             modelBuilder.Entity("Wellness_Center_Management_System.Models.Member", b =>
                 {
                     b.HasBaseType("Wellness_Center_Management_System.Models.User");
+
+                    b.Property<DateTime?>("ContractStartDate")
+                        .HasColumnType("datetime2");
 
                     b.Property<DateTime>("DateOfBirth")
                         .HasColumnType("datetime2");

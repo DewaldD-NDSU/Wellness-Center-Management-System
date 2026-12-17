@@ -31,6 +31,7 @@ namespace Wellness_Center_Management_System.Data
         public DbSet<GuestDayPass> GuestDayPasses { get; set; }
         public DbSet<BillingSchedule> BillingSchedules { get; set; }
         public DbSet<BillingAdjustment> BillingAdjustments { get; set; }
+        public DbSet<MembershipRequest> MembershipRequests { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -56,6 +57,8 @@ namespace Wellness_Center_Management_System.Data
             modelBuilder.Entity<BillingSchedule>().HasIndex(s => new { s.Status, s.NextBillingDate });
             modelBuilder.Entity<BillingAdjustment>().HasIndex(a => a.TransactionId);
             modelBuilder.Entity<BillingAdjustment>().HasIndex(a => a.Status);
+            modelBuilder.Entity<MembershipRequest>().HasIndex(r => new { r.MemberId, r.Status });
+            modelBuilder.Entity<MembershipRequest>().HasIndex(r => new { r.Status, r.EffectiveDate });
 
             // Deleting a plan clears it from its members instead of blocking the delete.
             modelBuilder.Entity<Member>()

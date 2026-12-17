@@ -56,6 +56,15 @@
             </div>
         </AuthorizeView>
 
+        <AuthorizeView Roles="Member">
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="my-membership">
+                    <span class="bi bi-person-vcard" aria-hidden="true"></span>
+                    My Membership
+                </NavLink>
+            </div>
+        </AuthorizeView>
+
         <AuthorizeView Roles="Member,HouseholdAccount">
             <div class="nav-item px-3">
                 <NavLink class="nav-link" href="billing">
@@ -86,6 +95,13 @@
                 <NavLink class="nav-link" href="billing-adjustments">
                     <span class="bi bi-cash-coin" aria-hidden="true"></span>
                     Refunds & Adjustments
+                </NavLink>
+            </div>
+
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="membership-requests">
+                    <span class="bi bi-person-check" aria-hidden="true"></span>
+                    Membership Requests
                 </NavLink>
             </div>
         </AuthorizeView>

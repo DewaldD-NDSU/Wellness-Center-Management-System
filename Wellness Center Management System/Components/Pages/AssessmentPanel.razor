@@ -1,0 +1,38 @@
+@using Wellness_Center_Management_System.Services
+
+@if (Assessment is not null)
+{
+	@if (Assessment.Problems.Count > 0)
+	{
+		<div class="alert alert-danger py-2">
+			<strong>Not available</strong>
+			<ul class="mb-0">
+				@foreach (var problem in Assessment.Problems)
+				{
+					<li>@problem</li>
+				}
+			</ul>
+		</div>
+	}
+	else if (Assessment.NeedsApproval)
+	{
+		<div class="alert alert-warning py-2">
+			<strong>Needs manager approval</strong>
+			<ul class="mb-0">
+				@foreach (var reason in Assessment.ApprovalReasons)
+				{
+					<li>@reason</li>
+				}
+			</ul>
+		</div>
+	}
+	else
+	{
+		<div class="alert alert-success py-2">You're eligible. This request is approved automatically.</div>
+	}
+}
+
+@code {
+	[Parameter]
+	public MembershipAssessment? Assessment { get; set; }
+}

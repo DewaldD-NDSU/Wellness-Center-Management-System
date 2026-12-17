@@ -38,6 +38,9 @@ builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 // Marks registrations as Expired once their session has ended.
 builder.Services.AddHostedService<Wellness_Center_Management_System.Services.ReservationExpiryService>();
 
+// Starts approved holds, cancellations and plan changes on their effective date, and ends holds when they run out.
+builder.Services.AddHostedService<Wellness_Center_Management_System.Services.MembershipChangeWorker>();
+
 // The external payment processor. Simulated in development; a real processor only needs to implement IPaymentGateway.
 builder.Services.AddSingleton<Wellness_Center_Management_System.Services.Payments.IPaymentGateway,
     Wellness_Center_Management_System.Services.Payments.SimulatedPaymentGateway>();

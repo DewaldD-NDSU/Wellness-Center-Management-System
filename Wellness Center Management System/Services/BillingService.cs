@@ -144,6 +144,11 @@ namespace Wellness_Center_Management_System.Services
                         return (null, "This membership is inactive. Reactivate it before taking a payment.");
                     }
 
+                    if (member.MembershipStatus == MemberMembershipStatus.Holding)
+                    {
+                        return (null, "This membership is on hold, so no dues are collected. The member can end the hold from My Membership.");
+                    }
+
                     if (member.MembershipPlan is not { } plan)
                     {
                         return (null, "This member has no membership plan to bill.");
@@ -359,16 +364,6 @@ namespace Wellness_Center_Management_System.Services
                 record.FailureReason = null;
                 record.AlertAcknowledgedAt = null;
                 record.AlertAcknowledgedByStaffId = null;
-
-                // Paying membership dues brings a held membership back to active.
-                if (record.ChargeType == BillingChargeType.Membership)
-                {
-                    var member = await db.Members.FirstOrDefaultAsync(m => m.UserId == memberId);
-                    if (member is { MembershipStatus: MemberMembershipStatus.Holding })
-                    {
-                        member.MembershipStatus = MemberMembershipStatus.Active;
-                    }
-                }
             }
             else
             {

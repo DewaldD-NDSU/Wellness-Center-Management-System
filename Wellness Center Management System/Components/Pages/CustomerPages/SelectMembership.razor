@@ -23,6 +23,13 @@
     {
         <div class="alert alert-danger">@errorMessage</div>
     }
+    else if (hasPlan)
+    {
+        <div class="alert alert-info">
+            You already have a membership plan. To change plans, put your membership on hold, or cancel it,
+            go to <a href="my-membership">My Membership</a>, where you can see the price difference and any approval needed.
+        </div>
+    }
     else
     {
         @if (!string.IsNullOrEmpty(successMessage))
@@ -99,6 +106,7 @@
 
     private bool isLoading = true;
     private bool isSaving = false;
+    private bool hasPlan;
 
     private string? errorMessage;
     private string? successMessage;
@@ -135,6 +143,7 @@
             }
 
             currentMemberId = member.UserId;
+            hasPlan = member.MembershipPlanId != null;
             selectedPlanId = member.MembershipPlanId;
 
             availablePlans = await db.MembershipPlans
@@ -179,6 +188,13 @@
                 return;
             }
 
+            // Changing an existing plan goes through My Membership, where eligibility and approval are checked.
+            if (member.MembershipPlanId != null)
+            {
+                errorMessage = "You already have a membership plan. Use My Membership to change it.";
+                return;
+            }
+
             var plan = await db.MembershipPlans
                 .FirstOrDefaultAsync(p =>
                     p.PlanId == selectedPlanId && p.ActiveStatus);
@@ -190,6 +206,7 @@
             }
 
             member.MembershipPlanId = plan.PlanId;
+            member.ContractStartDate = DateTime.Today;
 
             await db.SaveChangesAsync();
 

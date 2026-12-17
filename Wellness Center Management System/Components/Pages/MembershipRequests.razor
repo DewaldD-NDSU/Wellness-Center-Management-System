@@ -1,0 +1,242 @@
+@page "/membership-requests"
+@attribute [Authorize(Roles = "Staff")]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Membership Requests</PageTitle>
+
+<h1>Membership Requests</h1>
+
+@if (isLoading)
+{
+	<p>Loading...</p>
+}
+else if (!isManager)
+{
+	<p class="text-danger">Only managers can approve or reject membership requests.</p>
+}
+else
+{
+	<p>
+		Holds, cancellations and plan changes that fall inside policy are approved automatically. The ones below needed a manager's decision.
+		Approved requests take effect on their start date; every decision is kept in the history.
+	</p>
+
+	@if (!string.IsNullOrEmpty(message))
+	{
+		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")">@message</div>
+	}
+
+	<h2 class="h4">Waiting for approval (@pending.Count)</h2>
+	@if (pending.Count == 0)
+	{
+		<p>Nothing is waiting for approval.</p>
+	}
+	else
+	{
+		<table class="table align-middle">
+			<thead>
+				<tr>
+					<th>Requested</th>
+					<th>Member</th>
+					<th>Request</th>
+					<th>Why it needs approval</th>
+					<th>Member's reason</th>
+					<th style="min-width: 220px;">Decision</th>
+				</tr>
+			</thead>
+			<tbody>
+				@foreach (var row in pending)
+				{
+					var request = row.Request;
+					<tr>
+						<td>@BillingService.ToLocal(request.RequestedAt).ToString("MMM d, yyyy")</td>
+						<td>@row.MemberName</td>
+						<td><strong>@TypeName(request.Type)</strong><br />@Summary(row)</td>
+						<td>@(string.IsNullOrEmpty(request.ApprovalReasons) ? "—" : request.ApprovalReasons)</td>
+						<td>@(string.IsNullOrEmpty(request.Reason) ? "—" : request.Reason)</td>
+						<td>
+							<input class="form-control form-control-sm mb-1" maxlength="500" placeholder="Note (required to reject)"
+								   value="@NoteFor(request.RequestId)" @onchange="e => notes[request.RequestId] = e.Value?.ToString() ?? string.Empty" />
+							<button class="btn btn-sm btn-success" disabled="@isBusy" @onclick="() => DecideAsync(request.RequestId, true)">Approve</button>
+							<button class="btn btn-sm btn-outline-danger" disabled="@isBusy" @onclick="() => DecideAsync(request.RequestId, false)">Reject</button>
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	}
+
+	<h2 class="h4 mt-4">History</h2>
+	<div class="mb-2">
+		<label class="form-label me-2" for="statusFilter">Show</label>
+		<select id="statusFilter" class="form-select d-inline-block w-auto" @onchange="FilterChangedAsync">
+			<option value="">All decided and active requests</option>
+			@foreach (var status in Enum.GetValues<MembershipRequestStatus>().Where(s => s != MembershipRequestStatus.Pending))
+			{
+				<option value="@status" selected="@(filter == status)">@status</option>
+			}
+		</select>
+	</div>
+
+	@if (history.Count == 0)
+	{
+		<p>No requests to show.</p>
+	}
+	else
+	{
+		<table class="table">
+			<thead>
+				<tr><th>Requested</th><th>Member</th><th>Request</th><th>Status</th><th>Decided by</th><th>Outcome</th></tr>
+			</thead>
+			<tbody>
+				@foreach (var row in history)
+				{
+					var request = row.Request;
+					<tr>
+						<td>@BillingService.ToLocal(request.RequestedAt).ToString("MMM d, yyyy")</td>
+						<td>@row.MemberName</td>
+						<td><strong>@TypeName(request.Type)</strong><br />@Summary(row)</td>
+						<td><span class="badge @StatusBadge(request.Status)">@request.Status</span></td>
+						<td>
+							@(request.DecidedByName ?? "—")
+							@if (request.DecidedAt is DateTime decidedAt)
+							{
+								<br /><small class="text-muted">@BillingService.ToLocal(decidedAt).ToString("MMM d, yyyy h:mm tt")</small>
+							}
+							@if (!string.IsNullOrEmpty(request.DecisionNote))
+							{
+								<br /><small>@request.DecisionNote</small>
+							}
+						</td>
+						<td><small>@(request.ResultNote ?? MembershipChangeService.DescribeProgress(request))</small></td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	}
+}
+
+@code {
+	private List<MembershipRequestRow> pending = new();
+	private List<MembershipRequestRow> history = new();
+	private readonly Dictionary<int, string> notes = new();
+	private MembershipRequestStatus? filter;
+	private bool isLoading = true;
+	private bool isManager;
+	private bool isBusy;
+	private string? message;
+	private bool messageIsError;
+	private int userId;
+
+	protected override async Task OnInitializedAsync()
+	{
+		var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		if (int.TryParse(authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out userId))
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			isManager = await BillingAccess.IsManagerAsync(db, userId);
+		}
+
+		if (isManager)
+		{
+			await LoadAsync();
+		}
+
+		isLoading = false;
+	}
+
+	private async Task LoadAsync()
+	{
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			await MembershipChangeService.ApplyDueAsync(db);
+
+			pending = (await MembershipChangeService.GetRequestsAsync(db, MembershipRequestStatus.Pending))
+				.OrderBy(r => r.Request.RequestedAt).ToList();
+			history = (await MembershipChangeService.GetRequestsAsync(db, filter))
+				.Where(r => r.Request.Status != MembershipRequestStatus.Pending).ToList();
+		}
+		catch (Exception)
+		{
+			message = "We couldn't load the requests. Please try again.";
+			messageIsError = true;
+		}
+	}
+
+	private async Task FilterChangedAsync(ChangeEventArgs e)
+	{
+		filter = Enum.TryParse<MembershipRequestStatus>(e.Value?.ToString(), out var parsed) ? parsed : null;
+		await LoadAsync();
+	}
+
+	private string NoteFor(int requestId) => notes.GetValueOrDefault(requestId, string.Empty);
+
+	private async Task DecideAsync(int requestId, bool approve)
+	{
+		if (isBusy)
+		{
+			return;
+		}
+
+		isBusy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var result = await MembershipChangeService.DecideAsync(db, userId, requestId, approve, NoteFor(requestId));
+			message = result.Message;
+			messageIsError = result.Outcome is not (MembershipOutcome.Approved or MembershipOutcome.Rejected);
+			if (!messageIsError)
+			{
+				notes.Remove(requestId);
+			}
+
+			await LoadAsync();
+		}
+		catch (Exception)
+		{
+			message = "The decision couldn't be saved. Please try again.";
+			messageIsError = true;
+		}
+		finally
+		{
+			isBusy = false;
+		}
+	}
+
+	private static string TypeName(MembershipRequestType type) => type switch
+	{
+		MembershipRequestType.Hold => "Hold",
+		MembershipRequestType.Cancellation => "Cancellation",
+		_ => "Plan change"
+	};
+
+	private static string StatusBadge(MembershipRequestStatus status) => status switch
+	{
+		MembershipRequestStatus.Approved => "bg-info text-dark",
+		MembershipRequestStatus.InEffect => "bg-primary",
+		MembershipRequestStatus.Completed => "bg-success",
+		MembershipRequestStatus.Rejected => "bg-danger",
+		_ => "bg-secondary"
+	};
+
+	private static string Summary(MembershipRequestRow row)
+	{
+		var request = row.Request;
+		return request.Type switch
+		{
+			MembershipRequestType.Hold => $"{request.EffectiveDate:MMM d, yyyy} to {request.EndDate:MMM d, yyyy} ({request.HoldDays} days)",
+			MembershipRequestType.Cancellation => $"Cancel on {request.EffectiveDate:MMM d, yyyy}" + (request.EarlyTerminationFee > 0 ? $", early termination fee {request.EarlyTerminationFee:C}" : string.Empty),
+			_ => $"{row.FromPlan ?? "No plan"} to {row.ToPlan ?? "Removed plan"} on {request.EffectiveDate:MMM d, yyyy}"
+				+ (request.ProrationCharge > 0 ? $", prorated charge {request.ProrationCharge:C}" : string.Empty)
+		};
+	}
+}

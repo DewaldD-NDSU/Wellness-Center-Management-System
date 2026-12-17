@@ -29,6 +29,10 @@ namespace Wellness_Center_Management_System.Models
 
         public bool ActiveStatus { get; set; } = true;
 
+        // The contract term: how many months a member agrees to stay. Leaving or downsizing earlier needs approval.
+        [Range(0, 60)]
+        public int MinimumCommitmentMonths { get; set; }
+
         //Constructor to initialize a new membership plan with required properties.
         public void CreatePlan(string planName, int tierLevel, decimal price, PlanBillingFrequency billingFrequency)
         {

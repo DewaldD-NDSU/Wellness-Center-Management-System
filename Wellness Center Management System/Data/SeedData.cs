@@ -243,6 +243,7 @@ namespace Wellness_Center_Management_System.Data
                     TierLevel = 1,
                     Price = 25m,
                     BillingFrequency = PlanBillingFrequency.Monthly,
+                    MinimumCommitmentMonths = 0,
                     IncludedBenefits = new List<string> { "Facility access" },
                     ActiveStatus = true
                 },
@@ -253,6 +254,7 @@ namespace Wellness_Center_Management_System.Data
                     TierLevel = 2,
                     Price = 40m,
                     BillingFrequency = PlanBillingFrequency.Monthly,
+                    MinimumCommitmentMonths = 3,
                     IncludedBenefits = new List<string> { "Facility access", "Group fitness classes" },
                     ActiveStatus = true
                 },
@@ -263,6 +265,7 @@ namespace Wellness_Center_Management_System.Data
                     TierLevel = 3,
                     Price = 60m,
                     BillingFrequency = PlanBillingFrequency.Monthly,
+                    MinimumCommitmentMonths = 6,
                     IncludedBenefits = new List<string> { "Facility access", "Group fitness classes", "Personal training discounts" },
                     ActiveStatus = true
                 });
@@ -829,6 +832,161 @@ namespace Wellness_Center_Management_System.Data
             EnsureTrainers(context);
             EnsureAttendanceHistory(context);
             EnsureBilling(context);
+            EnsureMembershipLifecycle(context);
+        }
+
+        // Development data for holds, cancellations and plan changes: minimum terms on the plans, a contract start date for
+        // each member, and sample requests in each state. Guarded by ContractStartDate so it only ever runs once.
+        private static void EnsureMembershipLifecycle(WellnessCenterContext context)
+        {
+            var members = context.Members.Where(m => m.MembershipPlanId != null && m.ContractStartDate == null).ToList();
+            if (members.Count == 0)
+            {
+                return;
+            }
+
+            var today = DateTime.Today;
+            var now = DateTime.UtcNow;
+            var plans = context.MembershipPlans.ToList();
+            foreach (var plan in plans)
+            {
+                plan.MinimumCommitmentMonths = plan.TierLevel switch { 1 => 0, 2 => 3, _ => 6 };
+            }
+
+            // Days since each member's current agreement began. The short ones are still inside their minimum term.
+            var started = new Dictionary<string, int>
+            {
+                ["avery.johnson@example.com"] = 200,
+                ["blake.smith@example.com"] = 45,
+                ["cameron.lee@example.com"] = 40,
+                ["dakota.miller@example.com"] = 90,
+                ["emerson.davis@example.com"] = 100,
+                ["finley.wilson@example.com"] = 300,
+                ["gray.thompson@example.com"] = 400,
+                ["harper.moore@example.com"] = 60,
+                ["indigo.martin@example.com"] = 200,
+                ["jules.anderson@example.com"] = 10,
+                ["kai.thomas@example.com"] = 120,
+                ["logan.jackson@example.com"] = 90,
+                ["morgan.white@example.com"] = 50,
+                ["asdf@gmail.com"] = 60
+            };
+            foreach (var member in members)
+            {
+                member.ContractStartDate = today.AddDays(-started.GetValueOrDefault(member.Email, 120));
+            }
+
+            context.SaveChanges();
+
+            if (context.MembershipRequests.Any())
+            {
+                return;
+            }
+
+            var byEmail = context.Members.AsNoTracking().ToDictionary(m => m.Email);
+            var byId = plans.ToDictionary(p => p.PlanId);
+            var admin = context.Staff.AsNoTracking().FirstOrDefault(s => s.Email == "admin@example.com");
+
+            MembershipRequest Create(string email, MembershipRequestType type, MembershipRequestStatus status, int requestedDaysAgo,
+                DateTime effective, string reason)
+            {
+                var request = new MembershipRequest
+                {
+                    MemberId = byEmail[email].UserId,
+                    Type = type,
+                    Status = status,
+                    Reason = reason,
+                    EffectiveDate = effective,
+                    RequestedAt = now.AddDays(-requestedDaysAgo)
+                };
+                context.MembershipRequests.Add(request);
+                return request;
+            }
+
+            void Automatic(MembershipRequest request)
+            {
+                request.DecidedByName = "Automatic (within policy)";
+                request.DecidedAt = request.RequestedAt;
+            }
+
+            // Kai is already on hold, so give that status a matching request (members can end it from My Membership).
+            if (byEmail.ContainsKey("kai.thomas@example.com"))
+            {
+                var hold = Create("kai.thomas@example.com", MembershipRequestType.Hold, MembershipRequestStatus.InEffect, 12,
+                    today.AddDays(-10), "Recovering from an injury.");
+                hold.EndDate = today.AddDays(20);
+                hold.AppliedAt = now.AddDays(-10);
+                hold.ResultNote = "Membership placed on hold.";
+                Automatic(hold);
+            }
+
+            // A finished hold.
+            if (byEmail.ContainsKey("indigo.martin@example.com"))
+            {
+                var hold = Create("indigo.martin@example.com", MembershipRequestType.Hold, MembershipRequestStatus.Completed, 115,
+                    today.AddDays(-100), "Travelling for work.");
+                hold.EndDate = today.AddDays(-86);
+                hold.AppliedAt = now.AddDays(-100);
+                hold.ResultNote = "Hold ended; membership active again.";
+                Automatic(hold);
+            }
+
+            // Waiting for a manager: a hold longer than 30 days.
+            if (byEmail.ContainsKey("finley.wilson@example.com"))
+            {
+                var hold = Create("finley.wilson@example.com", MembershipRequestType.Hold, MembershipRequestStatus.Pending, 2,
+                    today.AddDays(7), "Extended recovery after surgery.");
+                hold.EndDate = today.AddDays(67);
+                hold.NeededApproval = true;
+                hold.ApprovalReasons = "Holds longer than 30 days need a manager's approval.";
+            }
+
+            // Waiting for a manager: cancelling inside the minimum term, with an early termination fee.
+            if (byEmail.ContainsKey("logan.jackson@example.com") && byId.GetValueOrDefault(byEmail["logan.jackson@example.com"].MembershipPlanId ?? 0) is { } premium)
+            {
+                var cancel = Create("logan.jackson@example.com", MembershipRequestType.Cancellation, MembershipRequestStatus.Pending, 1,
+                    today.AddDays(14), "Moving out of the area.");
+                cancel.EarlyTerminationFee = MembershipPolicy.MonthlyEquivalent(premium);
+                cancel.NeededApproval = true;
+                cancel.ApprovalReasons = $"Cancelling inside the {premium.MinimumCommitmentMonths}-month minimum term; an early termination fee of {cancel.EarlyTerminationFee:C} applies.";
+            }
+
+            // A plan change that policy approved and applied on its own.
+            if (byEmail.ContainsKey("emerson.davis@example.com"))
+            {
+                var basic = plans.First(p => p.TierLevel == 1);
+                var standard = plans.First(p => p.TierLevel == 2);
+                var change = Create("emerson.davis@example.com", MembershipRequestType.PlanChange, MembershipRequestStatus.Completed, 100,
+                    today.AddDays(-100), "Want to try the group classes.");
+                change.FromPlanId = basic.PlanId;
+                change.ToPlanId = standard.PlanId;
+                change.MonthlyPriceBefore = MembershipPolicy.MonthlyEquivalent(basic);
+                change.MonthlyPriceAfter = MembershipPolicy.MonthlyEquivalent(standard);
+                change.AppliedAt = now.AddDays(-100);
+                change.ResultNote = "Plan changed.";
+                Automatic(change);
+            }
+
+            // A request a manager turned down.
+            if (byEmail.ContainsKey("harper.moore@example.com"))
+            {
+                var basic = plans.First(p => p.TierLevel == 1);
+                var standard = plans.First(p => p.TierLevel == 2);
+                var change = Create("harper.moore@example.com", MembershipRequestType.PlanChange, MembershipRequestStatus.Rejected, 15,
+                    today.AddDays(-15), "Trying to save some money.");
+                change.FromPlanId = standard.PlanId;
+                change.ToPlanId = basic.PlanId;
+                change.MonthlyPriceBefore = MembershipPolicy.MonthlyEquivalent(standard);
+                change.MonthlyPriceAfter = MembershipPolicy.MonthlyEquivalent(basic);
+                change.NeededApproval = true;
+                change.ApprovalReasons = $"Moving to a lower plan inside the {standard.MinimumCommitmentMonths}-month minimum term needs a manager's approval.";
+                change.DecidedById = admin?.UserId;
+                change.DecidedByName = admin?.Name ?? "Manager";
+                change.DecidedAt = now.AddDays(-14);
+                change.DecisionNote = "Still inside the 3-month term. Please ask again after it ends.";
+            }
+
+            context.SaveChanges();
         }
 
         // Development data for the payment pages: readable descriptions, in-app receipt links and card details on the
