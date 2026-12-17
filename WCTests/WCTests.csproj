@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Wellness Center Management System\Wellness Center Management System.csproj" />
+    <ProjectReference Include="..\Wellness Center Core API\Wellness Center Core API.csproj" />
   </ItemGroup>
 
   <ItemGroup>
