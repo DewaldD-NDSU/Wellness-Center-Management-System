@@ -7,7 +7,8 @@ namespace Wellness_Center_Management_System.Services
     // runs at startup, then every few minutes.
     public class MembershipChangeWorker : BackgroundService
     {
-        private static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
+        // Not readonly so the tests can shorten the wait between runs.
+        internal static TimeSpan Interval = TimeSpan.FromMinutes(5);
 
         private readonly IDbContextFactory<WellnessCenterContext> _dbFactory;
         private readonly ILogger<MembershipChangeWorker> _logger;

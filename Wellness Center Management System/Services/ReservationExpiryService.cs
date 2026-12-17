@@ -7,7 +7,8 @@ namespace Wellness_Center_Management_System.Services
     // Releases registrations once their session has ended: runs at startup, then every few minutes.
     public class ReservationExpiryService : BackgroundService
     {
-        private static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
+        // Not readonly so the tests can shorten the wait between runs.
+        internal static TimeSpan Interval = TimeSpan.FromMinutes(5);
 
         private readonly IDbContextFactory<WellnessCenterContext> _dbFactory;
         private readonly ILogger<ReservationExpiryService> _logger;

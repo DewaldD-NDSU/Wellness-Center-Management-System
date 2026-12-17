@@ -28,6 +28,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="WCTests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Folder Include="Components\Pages\UserPages\" />
     <Folder Include="Migrations\" />
   </ItemGroup>

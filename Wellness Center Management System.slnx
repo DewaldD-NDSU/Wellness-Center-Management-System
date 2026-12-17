@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="WCTests/WCTests.csproj" Id="2a9f5cf7-408c-4de0-9ad5-bc00235d6df4" />
   <Project Path="Wellness Center Core API/Wellness Center Core API.csproj" />
   <Project Path="Wellness Center Management System/Wellness Center Management System.csproj" />
 </Solution>
