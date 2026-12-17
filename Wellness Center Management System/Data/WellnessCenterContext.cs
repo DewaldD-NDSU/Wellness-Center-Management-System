@@ -26,6 +26,8 @@ namespace Wellness_Center_Management_System.Data
         public DbSet<ServiceCatalog> ServiceCatalogs { get; set; }
         public DbSet<ProgramSession> ProgramSessions { get; set; }
 
+        public DbSet<GuestDayPass> GuestDayPasses { get; set; }
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
