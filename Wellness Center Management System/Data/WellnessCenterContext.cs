@@ -20,6 +20,8 @@ namespace Wellness_Center_Management_System.Data
         public DbSet<BillingRecord> BillingRecords { get; set; }
         public DbSet<AttendanceLog> AttendanceLogs { get; set; }
         public DbSet<MaintenanceTicket> MaintenanceTickets { get; set; }
+        public DbSet<Equipment> EquipmentItems { get; set; }
+        public DbSet<MaintenanceEvent> MaintenanceEvents { get; set; }
         public DbSet<PolicyConsent> PolicyConsents { get; set; }
         public DbSet<Household> Households { get; set; }
         public DbSet<MembershipPlan> MembershipPlans { get; set; }
@@ -72,6 +74,12 @@ namespace Wellness_Center_Management_System.Data
             modelBuilder.Entity<Announcement>().HasIndex(a => a.CreatedAt);
             modelBuilder.Entity<MembershipRequest>().HasIndex(r => new { r.MemberId, r.Status });
             modelBuilder.Entity<MembershipRequest>().HasIndex(r => new { r.Status, r.EffectiveDate });
+            // The queue filters by status; a ticket's history and an equipment item's tickets are read by id.
+            modelBuilder.Entity<MaintenanceTicket>().HasIndex(t => t.Status);
+            modelBuilder.Entity<MaintenanceTicket>().HasIndex(t => t.EquipmentId);
+            modelBuilder.Entity<MaintenanceEvent>().HasIndex(e => new { e.TicketId, e.Timestamp });
+            modelBuilder.Entity<MaintenanceEvent>().HasIndex(e => new { e.EquipmentId, e.Timestamp });
+            modelBuilder.Entity<Equipment>().HasIndex(e => e.Location);
 
             // Deleting a plan clears it from its members instead of blocking the delete.
             modelBuilder.Entity<Member>()

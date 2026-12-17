@@ -1,0 +1,288 @@
+@page "/maintenance/{TicketId:int}"
+@attribute [Authorize(Roles = "Staff")]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Maintenance Ticket #@TicketId</PageTitle>
+
+<p><a href="maintenance">&larr; Maintenance queue</a></p>
+
+@if (isLoading)
+{
+	<p>Loading...</p>
+}
+else if (row is null)
+{
+	<h1>Maintenance Ticket</h1>
+	<p class="text-danger">That ticket could not be found.</p>
+}
+else
+{
+	var ticket = row.Ticket;
+	<h1>
+		Ticket #@ticket.TicketId
+		<span class="badge fs-6 @MaintenanceDisplay.StatusClass(ticket.Status)">@MaintenanceService.StatusName(ticket.Status)</span>
+		<span class="badge fs-6 @MaintenanceDisplay.PriorityClass(ticket.Priority)">@ticket.Priority</span>
+	</h1>
+
+	@if (!string.IsNullOrEmpty(message))
+	{
+		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")">@message</div>
+	}
+
+	<div class="row">
+		<div class="col-lg-6">
+			<dl class="row">
+				<dt class="col-sm-4">Equipment</dt>
+				<dd class="col-sm-8">
+					@(row.EquipmentName ?? "Facility issue (no equipment)")
+					@if (equipment is not null)
+					{
+						<span class="badge @MaintenanceDisplay.EquipmentStatusClass(equipment.Status)">@MaintenanceDisplay.EquipmentStatusName(equipment.Status)</span>
+						@if (equipment.ClosesLocationWhenUnavailable && equipment.Status == EquipmentStatus.OutOfOrder)
+						{
+							<br /><small class="text-danger">Sessions in @equipment.Location can't be reserved until it is back.</small>
+						}
+					}
+				</dd>
+				<dt class="col-sm-4">Location</dt>
+				<dd class="col-sm-8">@ticket.Location</dd>
+				<dt class="col-sm-4">Issue</dt>
+				<dd class="col-sm-8">@ticket.IssueDescription</dd>
+				<dt class="col-sm-4">Reported</dt>
+				<dd class="col-sm-8">@BillingService.ToLocal(ticket.DateReported).ToString("MMM d, yyyy h:mm tt") by @row.ReporterName</dd>
+				<dt class="col-sm-4">Assigned to</dt>
+				<dd class="col-sm-8">@(row.TechnicianName ?? "Unassigned")</dd>
+				@if (ticket.DateResolved is DateTime resolvedAt)
+				{
+					<dt class="col-sm-4">Closed</dt>
+					<dd class="col-sm-8">@BillingService.ToLocal(resolvedAt).ToString("MMM d, yyyy h:mm tt")</dd>
+				}
+				@if (!string.IsNullOrEmpty(ticket.ResolutionNotes))
+				{
+					<dt class="col-sm-4">Work done</dt>
+					<dd class="col-sm-8">@ticket.ResolutionNotes</dd>
+				}
+			</dl>
+		</div>
+
+		<div class="col-lg-6">
+			@if (isManager && MaintenanceService.IsActive(ticket.Status))
+			{
+				<div class="card mb-3">
+					<div class="card-body">
+						<h2 class="h5">Assign</h2>
+						<div class="input-group">
+							<select class="form-select" @bind="technicianId">
+								<option value="0">Choose a maintenance employee...</option>
+								@foreach (var tech in technicians)
+								{
+									<option value="@tech.UserId">@tech.Name</option>
+								}
+							</select>
+							<button class="btn btn-primary" disabled="@(isBusy || technicianId == 0)" @onclick="AssignAsync">Assign</button>
+						</div>
+					</div>
+				</div>
+			}
+
+			@if (canWork)
+			{
+				<div class="card mb-3">
+					<div class="card-body">
+						<h2 class="h5">Update status</h2>
+						<div class="input-group mb-2">
+							<select class="form-select" @bind="newStatus">
+								@foreach (var status in new[] { MaintenanceTicketStatus.Open, MaintenanceTicketStatus.InProgress, MaintenanceTicketStatus.OutOfOrder })
+								{
+									<option value="@status" disabled="@(status == MaintenanceTicketStatus.OutOfOrder && equipment is null)">@MaintenanceService.StatusName(status)</option>
+								}
+							</select>
+							<button class="btn btn-outline-primary" disabled="@isBusy" @onclick="UpdateStatusAsync">Update</button>
+						</div>
+						<input class="form-control form-control-sm" maxlength="300" placeholder="Note (optional)" @bind="statusNote" />
+						<small class="text-muted">Out of order takes the equipment out of service until a repair is approved.</small>
+					</div>
+				</div>
+
+				<div class="card mb-3">
+					<div class="card-body">
+						<h2 class="h5">Close the ticket</h2>
+						<textarea class="form-control mb-2" rows="3" maxlength="1000" placeholder="Describe the work that was done" @bind="resolutionNotes" @bind:event="oninput"></textarea>
+						<button class="btn btn-success" disabled="@isBusy" @onclick="() => CompleteAsync(RepairOutcome.Repaired)">Mark repaired</button>
+						<button class="btn btn-outline-danger" disabled="@isBusy" @onclick="() => CompleteAsync(RepairOutcome.Unrepairable)">Mark unrepairable</button>
+						<div class="small text-muted mt-1">
+							@(isManager
+								? "As a manager your repair is approved immediately and the equipment returns to service."
+								: "A manager approves the repair before the equipment returns to service.")
+							Unrepairable equipment stays out of service until a manager retires or replaces it.
+						</div>
+					</div>
+				</div>
+			}
+
+			@if (isManager && ticket.Status == MaintenanceTicketStatus.PendingApproval)
+			{
+				<div class="card mb-3 border-warning">
+					<div class="card-body">
+						<h2 class="h5">Repair awaiting approval</h2>
+						<p class="mb-2">Approving closes the ticket and returns the equipment to service.</p>
+						<input class="form-control form-control-sm mb-2" maxlength="500" placeholder="What still needs work (required to send back)" @bind="rejectReason" />
+						<button class="btn btn-success" disabled="@isBusy" @onclick="ApproveAsync">Approve repair</button>
+						<button class="btn btn-outline-danger" disabled="@isBusy" @onclick="RejectAsync">Send back</button>
+					</div>
+				</div>
+			}
+			else if (ticket.Status == MaintenanceTicketStatus.PendingApproval)
+			{
+				<div class="alert alert-warning">The repair was recorded and is waiting for a manager's approval.</div>
+			}
+		</div>
+	</div>
+
+	<h2 class="h4 mt-3">History</h2>
+	<table class="table table-sm">
+		<thead><tr><th style="width: 190px;">When</th><th style="width: 160px;">Who</th><th>What happened</th></tr></thead>
+		<tbody>
+			@foreach (var item in history)
+			{
+				<tr>
+					<td>@BillingService.ToLocal(item.Timestamp).ToString("MMM d, yyyy h:mm tt")</td>
+					<td>@item.ActorName</td>
+					<td>@item.Summary</td>
+				</tr>
+			}
+		</tbody>
+	</table>
+}
+
+@code {
+	[Parameter] public int TicketId { get; set; }
+
+	private TicketRow? row;
+	private Equipment? equipment;
+	private List<MaintenanceEvent> history = new();
+	private List<Staff> technicians = new();
+	private int userId;
+	private bool isLoading = true;
+	private bool isManager;
+	private bool canWork;
+	private bool isBusy;
+	private string? message;
+	private bool messageIsError;
+	private int technicianId;
+	private MaintenanceTicketStatus newStatus = MaintenanceTicketStatus.InProgress;
+	private string statusNote = string.Empty;
+	private string resolutionNotes = string.Empty;
+	private string rejectReason = string.Empty;
+
+	protected override async Task OnInitializedAsync()
+	{
+		var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		int.TryParse(authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out userId);
+		await LoadAsync();
+		isLoading = false;
+	}
+
+	private async Task LoadAsync()
+	{
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			isManager = await BillingAccess.IsManagerAsync(db, userId);
+			row = await MaintenanceService.GetTicketAsync(db, TicketId);
+			if (row is null)
+			{
+				return;
+			}
+
+			equipment = row.Ticket.EquipmentId is int equipmentId
+				? await db.EquipmentItems.AsNoTracking().FirstOrDefaultAsync(e => e.EquipmentId == equipmentId)
+				: null;
+			history = await MaintenanceService.GetTicketHistoryAsync(db, TicketId);
+			technicians = isManager ? await MaintenanceService.GetTechniciansAsync(db) : new();
+			canWork = MaintenanceService.CanWorkOn(row.Ticket, userId, isManager);
+			technicianId = row.Ticket.AssignedTechnicianId ?? 0;
+			if (newStatus == row.Ticket.Status)
+			{
+				newStatus = row.Ticket.Status == MaintenanceTicketStatus.InProgress ? MaintenanceTicketStatus.Open : MaintenanceTicketStatus.InProgress;
+			}
+		}
+		catch (Exception)
+		{
+			message = "We couldn't load this ticket. Please try again.";
+			messageIsError = true;
+		}
+	}
+
+	private Task AssignAsync() => RunAsync(db => MaintenanceService.AssignAsync(db, userId, TicketId, technicianId));
+
+	private Task UpdateStatusAsync() => RunAsync(async db =>
+	{
+		var result = await MaintenanceService.UpdateStatusAsync(db, userId, TicketId, newStatus, statusNote);
+		if (result.Succeeded)
+		{
+			statusNote = string.Empty;
+		}
+
+		return result;
+	});
+
+	private Task CompleteAsync(RepairOutcome outcome) => RunAsync(async db =>
+	{
+		var result = await MaintenanceService.CompleteAsync(db, userId, TicketId, outcome, resolutionNotes);
+		if (result.Succeeded)
+		{
+			resolutionNotes = string.Empty;
+		}
+
+		return result;
+	});
+
+	private Task ApproveAsync() => RunAsync(db => MaintenanceService.ApproveRepairAsync(db, userId, TicketId));
+
+	private Task RejectAsync() => RunAsync(async db =>
+	{
+		var result = await MaintenanceService.RejectRepairAsync(db, userId, TicketId, rejectReason);
+		if (result.Succeeded)
+		{
+			rejectReason = string.Empty;
+		}
+
+		return result;
+	});
+
+	private async Task RunAsync(Func<WellnessCenterContext, Task<MaintenanceResult>> action)
+	{
+		if (isBusy)
+		{
+			return;
+		}
+
+		isBusy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var result = await action(db);
+			message = result.Message;
+			messageIsError = !result.Succeeded;
+			await LoadAsync();
+		}
+		catch (Exception)
+		{
+			message = "That change couldn't be saved. Please try again.";
+			messageIsError = true;
+		}
+		finally
+		{
+			isBusy = false;
+		}
+	}
+}

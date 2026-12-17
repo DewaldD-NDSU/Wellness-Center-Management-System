@@ -5,7 +5,7 @@ namespace Wellness_Center_Management_System.Models.Interfaces
     public interface IMaintenanceTicket
     {
         int TicketId { get; set; }
-        int EquipmentId { get; set; }
+        int? EquipmentId { get; set; }
         int ReportedByStaffId { get; set; }
         string Location { get; set; }
         string IssueDescription { get; set; }

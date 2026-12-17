@@ -834,6 +834,72 @@ namespace Wellness_Center_Management_System.Data
             EnsureBilling(context);
             EnsureMembershipLifecycle(context);
             EnsureNotifications(context);
+            EnsureMaintenance(context);
+        }
+
+        // Equipment for the maintenance tickets (the seeded tickets already point at ids 1 to 4, so those come first), plus a
+        // history for tickets that predate the history log. Guarded so it only ever runs once.
+        private static void EnsureMaintenance(WellnessCenterContext context)
+        {
+            if (!context.EquipmentItems.Any())
+            {
+                context.EquipmentItems.AddRange(
+                    new Equipment { Name = "Stationary bike", Location = "Studio A", Category = "Cardio" },
+                    new Equipment { Name = "Treadmill", Location = "Training Floor", Category = "Cardio" },
+                    new Equipment { Name = "Water fountain", Location = "Reception", Category = "Facility" },
+                    new Equipment { Name = "Wall-mounted speaker", Location = "Studio B", Category = "Audio" },
+                    new Equipment { Name = "Pool circulation pump", Location = "Pool", Category = "Pool", ClosesLocationWhenUnavailable = true },
+                    new Equipment { Name = "Rowing machine", Location = "Training Floor", Category = "Cardio" },
+                    new Equipment { Name = "Basketball hoop", Location = "Gym", Category = "Sports" });
+                context.SaveChanges();
+            }
+
+            var names = context.Users.AsNoTracking().ToDictionary(u => u.UserId, u => u.Name);
+            var logged = context.MaintenanceEvents.Where(e => e.TicketId != null).Select(e => e.TicketId!.Value).Distinct().ToHashSet();
+            foreach (var ticket in context.MaintenanceTickets.Where(t => !logged.Contains(t.TicketId)).ToList())
+            {
+                var reporter = names.GetValueOrDefault(ticket.ReportedByStaffId, "Staff");
+                context.MaintenanceEvents.Add(new MaintenanceEvent
+                {
+                    TicketId = ticket.TicketId,
+                    EquipmentId = ticket.EquipmentId,
+                    ActorId = ticket.ReportedByStaffId,
+                    ActorName = reporter,
+                    Type = MaintenanceEventType.Submitted,
+                    Summary = $"{reporter} reported: {ticket.IssueDescription}",
+                    Timestamp = ticket.DateReported
+                });
+
+                if (ticket.AssignedTechnicianId is int technicianId)
+                {
+                    context.MaintenanceEvents.Add(new MaintenanceEvent
+                    {
+                        TicketId = ticket.TicketId,
+                        EquipmentId = ticket.EquipmentId,
+                        ActorName = "System",
+                        Type = MaintenanceEventType.Assigned,
+                        Summary = $"Assigned to {names.GetValueOrDefault(technicianId, "a technician")}.",
+                        Timestamp = ticket.DateReported.AddMinutes(5)
+                    });
+                }
+
+                if (ticket.Status == MaintenanceTicketStatus.Resolved)
+                {
+                    ticket.DateResolved ??= ticket.DateReported.AddDays(2);
+                    ticket.ResolutionNotes ??= "Filter replaced and the fountain flushed.";
+                    context.MaintenanceEvents.Add(new MaintenanceEvent
+                    {
+                        TicketId = ticket.TicketId,
+                        EquipmentId = ticket.EquipmentId,
+                        ActorName = "System",
+                        Type = MaintenanceEventType.RepairApproved,
+                        Summary = "Repair approved and the ticket closed.",
+                        Timestamp = ticket.DateResolved.Value
+                    });
+                }
+            }
+
+            context.SaveChanges();
         }
 
         // One sample facility announcement, sent through the real service so it has delivery records. Reminders and renewal

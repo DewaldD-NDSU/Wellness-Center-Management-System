@@ -223,6 +223,15 @@
                                             </span>
                                             <a href="my-reservations" class="ms-2">Manage in My Reservations</a>
                                         }
+                                        else if (session.IsLocationClosed)
+                                        {
+                                            <span class="badge bg-danger">
+                                                Temporarily Unavailable
+                                            </span>
+                                            <small class="text-muted d-block mt-1">
+                                                Equipment in @session.RoomLocation is out of order, so this session can't be reserved right now.
+                                            </small>
+                                        }
                                         else if (session.AvailableSpots <= 0)
                                         {
                                             <span class="badge bg-warning text-dark">
@@ -370,6 +379,8 @@
 
             var currentTime = DateTime.Now;
 
+            var closedLocations = await MaintenanceService.GetClosedLocationsAsync(context);
+
             var services = await context.ServiceCatalogs
                 .AsNoTracking()
                 .ToListAsync();
@@ -402,6 +413,7 @@
                             StartTime = s.StartTime,
                             EndTime = s.EndTime,
                             RoomLocation = s.RoomLocation,
+                            IsLocationClosed = closedLocations.Contains(s.RoomLocation),
                             AvailableSpots = Math.Max(
                                 0, s.MaxCapacity - s.ReservedCount)
                         })
@@ -668,6 +680,14 @@
                 .AsNoTracking()
                 .FirstOrDefaultAsync(s => s.ServiceId == session.ServiceId);
 
+            if (await MaintenanceService.IsLocationClosedAsync(context, session.RoomLocation))
+            {
+                registrationMessages[sessionId] =
+                    $"{session.RoomLocation} is closed while equipment there is out of order, so this session can't be reserved right now.";
+
+                return;
+            }
+
             if (service is null)
             {
                 registrationMessages[sessionId] =
@@ -835,5 +855,6 @@
         public DateTime EndTime { get; set; }
         public string RoomLocation { get; set; } = string.Empty;
         public int AvailableSpots { get; set; }
+        public bool IsLocationClosed { get; set; }
     }
 }

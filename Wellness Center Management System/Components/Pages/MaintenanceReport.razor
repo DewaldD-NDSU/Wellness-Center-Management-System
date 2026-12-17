@@ -1,0 +1,166 @@
+@page "/maintenance/new"
+@attribute [Authorize(Roles = "Staff")]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NavigationManager Navigation
+
+<PageTitle>Report a Maintenance Problem</PageTitle>
+
+<h1>Report a Maintenance Problem</h1>
+
+@if (isLoading)
+{
+	<p>Loading...</p>
+}
+else
+{
+	<p>
+		Choose the equipment that has a problem, or just enter the location for a facility hazard such as a leak or a broken tile.
+		Managers are notified when the ticket is submitted. <a href="maintenance">Back to the queue</a>
+	</p>
+
+	@if (!string.IsNullOrEmpty(message))
+	{
+		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")">@message</div>
+	}
+
+	<div class="card" style="max-width: 640px;">
+		<div class="card-body">
+			<div class="mb-3">
+				<label class="form-label" for="equipment">Equipment</label>
+				<select id="equipment" class="form-select" @onchange="EquipmentChanged">
+					<option value="">Not equipment (facility issue)</option>
+					@foreach (var item in equipment)
+					{
+						<option value="@item.EquipmentId" selected="@(equipmentId == item.EquipmentId)">
+							@item.Name (@item.Location)@(item.Status == EquipmentStatus.OutOfOrder ? " - already out of order" : string.Empty)
+						</option>
+					}
+				</select>
+			</div>
+
+			<div class="mb-3">
+				<label class="form-label" for="location">Location</label>
+				<input id="location" class="form-control" list="locations" maxlength="100" @bind="location" @bind:event="oninput" />
+				<datalist id="locations">
+					@foreach (var place in locations)
+					{
+						<option value="@place"></option>
+					}
+				</datalist>
+			</div>
+
+			<div class="mb-3">
+				<label class="form-label" for="description">What's wrong?</label>
+				<textarea id="description" class="form-control" rows="4" maxlength="1000" @bind="description" @bind:event="oninput"></textarea>
+			</div>
+
+			<div class="mb-3">
+				<label class="form-label" for="priority">Priority</label>
+				<select id="priority" class="form-select" @bind="priority">
+					@foreach (var level in Enum.GetValues<MaintenancePriority>())
+					{
+						<option value="@level">@level</option>
+					}
+				</select>
+			</div>
+
+			<div class="form-check mb-3">
+				<input class="form-check-input" type="checkbox" id="outOfService" @bind="takeOutOfService" disabled="@(equipmentId is null)" />
+				<label class="form-check-label" for="outOfService">
+					The equipment is unsafe or unusable: take it out of service now
+				</label>
+			</div>
+
+			<button class="btn btn-primary" disabled="@isBusy" @onclick="SubmitAsync">Submit ticket</button>
+		</div>
+	</div>
+}
+
+@code {
+	private List<Equipment> equipment = new();
+	private List<string> locations = new();
+	private int? equipmentId;
+	private string location = string.Empty;
+	private string description = string.Empty;
+	private MaintenancePriority priority = MaintenancePriority.Normal;
+	private bool takeOutOfService;
+	private bool isLoading = true;
+	private bool isBusy;
+	private string? message;
+	private bool messageIsError;
+	private int userId;
+
+	protected override async Task OnInitializedAsync()
+	{
+		var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		int.TryParse(authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out userId);
+
+		await using var db = await DbFactory.CreateDbContextAsync();
+		equipment = await db.EquipmentItems.AsNoTracking()
+			.Where(e => e.Status != EquipmentStatus.Retired)
+			.OrderBy(e => e.Location).ThenBy(e => e.Name)
+			.ToListAsync();
+
+		var rooms = await db.ProgramSessions.AsNoTracking().Select(s => s.RoomLocation).Distinct().ToListAsync();
+		locations = equipment.Select(e => e.Location).Concat(rooms)
+			.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(l => l).ToList();
+
+		isLoading = false;
+	}
+
+	private void EquipmentChanged(ChangeEventArgs e)
+	{
+		equipmentId = int.TryParse(e.Value?.ToString(), out var id) ? id : null;
+		if (equipmentId is int selected)
+		{
+			location = equipment.FirstOrDefault(x => x.EquipmentId == selected)?.Location ?? location;
+		}
+		else
+		{
+			takeOutOfService = false;
+		}
+	}
+
+	private async Task SubmitAsync()
+	{
+		if (isBusy)
+		{
+			return;
+		}
+
+		isBusy = true;
+		message = null;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var result = await MaintenanceService.SubmitAsync(db, userId,
+				new TicketInput(equipmentId, location, description, priority, takeOutOfService));
+
+			if (result.Succeeded && result.TicketId is int ticketId)
+			{
+				Navigation.NavigateTo($"maintenance/{ticketId}");
+				return;
+			}
+
+			message = result.Message;
+			messageIsError = true;
+		}
+		catch (Exception)
+		{
+			message = "The ticket couldn't be submitted. Please try again.";
+			messageIsError = true;
+		}
+		finally
+		{
+			isBusy = false;
+		}
+	}
+}

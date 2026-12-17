@@ -91,7 +91,7 @@ namespace Wellness_Center_Management_System.Services
         // First come, first served by when they joined the waitlist; members who are no longer active are skipped.
         private static async Task<Reservation?> PromoteNextOnWaitlistAsync(WellnessCenterContext db, ProgramSession session)
         {
-            if (!session.CheckCapacity())
+            if (!session.CheckCapacity() || await MaintenanceService.IsLocationClosedAsync(db, session.RoomLocation))
             {
                 return null;
             }

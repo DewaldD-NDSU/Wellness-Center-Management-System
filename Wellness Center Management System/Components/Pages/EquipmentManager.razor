@@ -1,0 +1,250 @@
+@page "/equipment"
+@attribute [Authorize(Roles = "Staff")]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Equipment</PageTitle>
+
+<h1>Equipment</h1>
+
+@if (isLoading)
+{
+	<p>Loading...</p>
+}
+else if (!isManager)
+{
+	<p class="text-danger">Only managers can manage equipment.</p>
+}
+else
+{
+	<p>
+		Equipment goes out of order when a maintenance ticket takes it out of service, and returns when a repair is approved.
+		Equipment marked "Closes its room" blocks reservations for program sessions in that room while it is out of order.
+		<a href="maintenance">Maintenance queue</a>
+	</p>
+
+	@if (!string.IsNullOrEmpty(message))
+	{
+		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")">@message</div>
+	}
+
+	<div class="card mb-4" style="max-width: 760px;">
+		<div class="card-body">
+			<h2 class="h5">Add equipment</h2>
+			<div class="row g-2">
+				<div class="col-md-4"><input class="form-control" placeholder="Name" maxlength="100" @bind="newName" /></div>
+				<div class="col-md-3"><input class="form-control" placeholder="Location (e.g. Studio A)" maxlength="100" @bind="newLocation" /></div>
+				<div class="col-md-2"><input class="form-control" placeholder="Category" maxlength="50" @bind="newCategory" /></div>
+				<div class="col-md-3">
+					<div class="form-check mt-2">
+						<input class="form-check-input" type="checkbox" id="newCloses" @bind="newCloses" />
+						<label class="form-check-label" for="newCloses">Closes its room</label>
+					</div>
+				</div>
+			</div>
+			<button class="btn btn-primary mt-2" disabled="@isBusy" @onclick="AddAsync">Add</button>
+		</div>
+	</div>
+
+	<div class="form-check mb-2">
+		<input class="form-check-input" type="checkbox" id="showRetired" checked="@showRetired" @onchange="RetiredChangedAsync" />
+		<label class="form-check-label" for="showRetired">Show retired equipment</label>
+	</div>
+
+	<table class="table align-middle">
+		<thead>
+			<tr><th>Equipment</th><th>Location</th><th>Status</th><th>Open tickets</th><th>Closes its room</th><th style="min-width: 260px;">Actions</th></tr>
+		</thead>
+		<tbody>
+			@foreach (var item in items)
+			{
+				var e = item.Equipment;
+				<tr>
+					<td><strong>@e.Name</strong>@if (!string.IsNullOrEmpty(e.Category)){<br /><small class="text-muted">@e.Category</small>}</td>
+					<td>@e.Location</td>
+					<td>
+						<span class="badge @MaintenanceDisplay.EquipmentStatusClass(e.Status)">@MaintenanceDisplay.EquipmentStatusName(e.Status)</span><br />
+						<small class="text-muted">since @BillingService.ToLocal(e.StatusChangedAt).ToString("MMM d, yyyy")</small>
+					</td>
+					<td>@item.ActiveTickets</td>
+					<td>
+						<input type="checkbox" class="form-check-input" checked="@e.ClosesLocationWhenUnavailable"
+							   disabled="@(isBusy || e.Status == EquipmentStatus.Retired)"
+							   @onchange="args => ToggleClosesAsync(e.EquipmentId, args.Value is true)" />
+					</td>
+					<td>
+						@if (e.Status != EquipmentStatus.Retired)
+						{
+							@if (retiringId == e.EquipmentId)
+							{
+								<input class="form-control form-control-sm mb-1" maxlength="400" placeholder="Reason for retiring" @bind="retireReason" />
+								<button class="btn btn-sm btn-danger" disabled="@isBusy" @onclick="() => RetireAsync(e.EquipmentId)">Confirm retire</button>
+								<button class="btn btn-sm btn-outline-secondary" @onclick="() => retiringId = null">Cancel</button>
+							}
+							else
+							{
+								<button class="btn btn-sm btn-outline-danger" disabled="@isBusy" @onclick="() => StartRetire(e.EquipmentId)">Retire</button>
+							}
+						}
+						<button class="btn btn-sm btn-outline-secondary" @onclick="() => ToggleHistoryAsync(e.EquipmentId)">@(historyId == e.EquipmentId ? "Hide history" : "History")</button>
+					</td>
+				</tr>
+				@if (historyId == e.EquipmentId)
+				{
+					<tr>
+						<td colspan="6">
+							@if (history.Count == 0)
+							{
+								<small class="text-muted">No history yet.</small>
+							}
+							else
+							{
+								<ul class="list-unstyled mb-0 small">
+									@foreach (var entry in history)
+									{
+										<li>
+											@BillingService.ToLocal(entry.Timestamp).ToString("MMM d, yyyy h:mm tt") &middot; @entry.ActorName &middot; @entry.Summary
+											@if (entry.TicketId is int ticketId)
+											{
+												<a href="maintenance/@ticketId">(ticket #@ticketId)</a>
+											}
+										</li>
+									}
+								</ul>
+							}
+						</td>
+					</tr>
+				}
+			}
+		</tbody>
+	</table>
+}
+
+@code {
+	private List<EquipmentRow> items = new();
+	private List<MaintenanceEvent> history = new();
+	private bool isLoading = true;
+	private bool isManager;
+	private bool isBusy;
+	private bool showRetired;
+	private string? message;
+	private bool messageIsError;
+	private int userId;
+	private int? retiringId;
+	private int? historyId;
+	private string retireReason = string.Empty;
+	private string newName = string.Empty;
+	private string newLocation = string.Empty;
+	private string newCategory = string.Empty;
+	private bool newCloses;
+
+	protected override async Task OnInitializedAsync()
+	{
+		var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		if (int.TryParse(authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out userId))
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			isManager = await BillingAccess.IsManagerAsync(db, userId);
+		}
+
+		if (isManager)
+		{
+			await LoadAsync();
+		}
+
+		isLoading = false;
+	}
+
+	private async Task LoadAsync()
+	{
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			items = await MaintenanceService.GetEquipmentAsync(db, showRetired);
+			history = historyId is int id ? await MaintenanceService.GetEquipmentHistoryAsync(db, id) : new();
+		}
+		catch (Exception)
+		{
+			message = "We couldn't load the equipment list. Please try again.";
+			messageIsError = true;
+		}
+	}
+
+	private async Task RetiredChangedAsync(ChangeEventArgs e)
+	{
+		showRetired = e.Value is true;
+		await LoadAsync();
+	}
+
+	private void StartRetire(int equipmentId)
+	{
+		retiringId = equipmentId;
+		retireReason = string.Empty;
+	}
+
+	private async Task ToggleHistoryAsync(int equipmentId)
+	{
+		historyId = historyId == equipmentId ? null : equipmentId;
+		await LoadAsync();
+	}
+
+	private Task AddAsync() => RunAsync(async db =>
+	{
+		var result = await MaintenanceService.AddEquipmentAsync(db, userId, newName, newLocation, newCategory, newCloses);
+		if (result.Succeeded)
+		{
+			newName = newLocation = newCategory = string.Empty;
+			newCloses = false;
+		}
+
+		return result;
+	});
+
+	private Task ToggleClosesAsync(int equipmentId, bool closes) =>
+		RunAsync(db => MaintenanceService.SetClosesLocationAsync(db, userId, equipmentId, closes));
+
+	private Task RetireAsync(int equipmentId) => RunAsync(async db =>
+	{
+		var result = await MaintenanceService.RetireEquipmentAsync(db, userId, equipmentId, retireReason);
+		if (result.Succeeded)
+		{
+			retiringId = null;
+		}
+
+		return result;
+	});
+
+	private async Task RunAsync(Func<WellnessCenterContext, Task<MaintenanceResult>> action)
+	{
+		if (isBusy)
+		{
+			return;
+		}
+
+		isBusy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var result = await action(db);
+			message = result.Message;
+			messageIsError = !result.Succeeded;
+			await LoadAsync();
+		}
+		catch (Exception)
+		{
+			message = "That change couldn't be saved. Please try again.";
+			messageIsError = true;
+		}
+		finally
+		{
+			isBusy = false;
+		}
+	}
+}

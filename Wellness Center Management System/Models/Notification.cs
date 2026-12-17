@@ -11,7 +11,8 @@ namespace Wellness_Center_Management_System.Models
         Membership,
         Billing,
         Announcement,
-        Emergency
+        Emergency,
+        Maintenance
     }
 
     // In-app notifications are the notification itself; these are the outside channels it is also sent through.

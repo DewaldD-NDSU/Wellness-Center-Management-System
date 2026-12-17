@@ -8,8 +8,9 @@ namespace Wellness_Center_Management_System.Models
         [Key]
         public int TicketId { get; set; }
 
+        // Empty for facility hazards that aren't tied to a piece of equipment (the Location is still required).
         [Range(1, int.MaxValue)]
-        public int EquipmentId { get; set; }
+        public int? EquipmentId { get; set; }
 
         [Range(1, int.MaxValue)]
         public int ReportedByStaffId { get; set; }
@@ -33,6 +34,14 @@ namespace Wellness_Center_Management_System.Models
 
         [Required]
         public DateTime DateReported { get; set; } = DateTime.UtcNow;
+
+        // True while this ticket is what keeps its equipment out of service.
+        public bool TakenOutOfService { get; set; }
+
+        public DateTime? DateResolved { get; set; }
+
+        [StringLength(1000)]
+        public string? ResolutionNotes { get; set; }
 
         //Constructor to initialize a new maintenance ticket with required properties.
         public void CreateTicket(int EquipmentId, int ReportedByStaffId, string Location, string IssueDescription, 
@@ -70,11 +79,18 @@ namespace Wellness_Center_Management_System.Models
         Urgent
     }
 
+    // The numeric values are stored, so new statuses are only ever added at the end.
     public enum MaintenanceTicketStatus
     {
         Open,
         InProgress,
+        // Repair approved and the ticket closed.
         Resolved,
-        OutOfOrder
+        // The equipment is out of service while the issue is worked.
+        OutOfOrder,
+        // The technician finished the repair and a manager still has to approve it.
+        PendingApproval,
+        // Closed because the equipment can't be repaired; it stays out of service or is retired.
+        Unrepairable
     }
 }

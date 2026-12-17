@@ -363,6 +363,45 @@ namespace Wellness_Center_Management_System.Migrations
                     b.ToTable("BillingSchedules");
                 });
 
+            modelBuilder.Entity("Wellness_Center_Management_System.Models.Equipment", b =>
+                {
+                    b.Property<int>("EquipmentId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("EquipmentId"));
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<bool>("ClosesLocationWhenUnavailable")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Location")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("StatusChangedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("EquipmentId");
+
+                    b.HasIndex("Location");
+
+                    b.ToTable("EquipmentItems");
+                });
+
             modelBuilder.Entity("Wellness_Center_Management_System.Models.GuestDayPass", b =>
                 {
                     b.Property<int>("GuestDayPassId")
@@ -460,6 +499,48 @@ namespace Wellness_Center_Management_System.Migrations
                     b.ToTable("Households");
                 });
 
+            modelBuilder.Entity("Wellness_Center_Management_System.Models.MaintenanceEvent", b =>
+                {
+                    b.Property<int>("EventId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("EventId"));
+
+                    b.Property<int?>("ActorId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ActorName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int?>("EquipmentId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Summary")
+                        .IsRequired()
+                        .HasMaxLength(600)
+                        .HasColumnType("nvarchar(600)");
+
+                    b.Property<int?>("TicketId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("Timestamp")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("int");
+
+                    b.HasKey("EventId");
+
+                    b.HasIndex("EquipmentId", "Timestamp");
+
+                    b.HasIndex("TicketId", "Timestamp");
+
+                    b.ToTable("MaintenanceEvents");
+                });
+
             modelBuilder.Entity("Wellness_Center_Management_System.Models.MaintenanceTicket", b =>
                 {
                     b.Property<int>("TicketId")
@@ -474,7 +555,10 @@ namespace Wellness_Center_Management_System.Migrations
                     b.Property<DateTime>("DateReported")
                         .HasColumnType("datetime2");
 
-                    b.Property<int>("EquipmentId")
+                    b.Property<DateTime?>("DateResolved")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("EquipmentId")
                         .HasColumnType("int");
 
                     b.Property<string>("IssueDescription")
@@ -493,10 +577,21 @@ namespace Wellness_Center_Management_System.Migrations
                     b.Property<int>("ReportedByStaffId")
                         .HasColumnType("int");
 
+                    b.Property<string>("ResolutionNotes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
+                    b.Property<bool>("TakenOutOfService")
+                        .HasColumnType("bit");
+
                     b.HasKey("TicketId");
+
+                    b.HasIndex("EquipmentId");
+
+                    b.HasIndex("Status");
 
                     b.ToTable("MaintenanceTickets");
                 });

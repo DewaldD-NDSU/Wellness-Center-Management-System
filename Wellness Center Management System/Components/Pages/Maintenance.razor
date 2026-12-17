@@ -1,0 +1,166 @@
+@page "/maintenance"
+@attribute [Authorize(Roles = "Staff")]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Maintenance</PageTitle>
+
+<h1>Maintenance</h1>
+
+@if (isLoading)
+{
+	<p>Loading...</p>
+}
+else
+{
+	<p>
+		The maintenance queue lists reported equipment problems and facility hazards, most urgent first.
+		<a href="maintenance/new" class="btn btn-primary btn-sm ms-2">Report a problem</a>
+		@if (isManager)
+		{
+			<a href="equipment" class="btn btn-outline-secondary btn-sm ms-1">Manage equipment</a>
+		}
+	</p>
+
+	@if (!string.IsNullOrEmpty(errorMessage))
+	{
+		<div class="alert alert-danger">@errorMessage</div>
+	}
+
+	@if (outOfService.Count > 0)
+	{
+		<div class="alert alert-warning">
+			<strong>Currently out of service:</strong>
+			@string.Join(", ", outOfService.Select(e => $"{e.Name} ({e.Location})"))
+		</div>
+	}
+
+	<div class="mb-3">
+		<div class="form-check form-check-inline">
+			<input class="form-check-input" type="checkbox" id="mineOnly" checked="@mineOnly" @onchange="MineChangedAsync" />
+			<label class="form-check-label" for="mineOnly">Only tickets I reported or am assigned to</label>
+		</div>
+		<div class="form-check form-check-inline">
+			<input class="form-check-input" type="checkbox" id="showClosed" checked="@showClosed" @onchange="ClosedChangedAsync" />
+			<label class="form-check-label" for="showClosed">Show closed tickets (maintenance history)</label>
+		</div>
+	</div>
+
+	<h2 class="h4">@(showClosed ? "Closed tickets" : "Active tickets") (@tickets.Count)</h2>
+	@if (tickets.Count == 0)
+	{
+		<p>@(showClosed ? "No closed tickets to show." : "There are no active tickets.")</p>
+	}
+	else
+	{
+		<table class="table align-middle">
+			<thead>
+				<tr>
+					<th>#</th>
+					<th>Reported</th>
+					<th>Equipment / location</th>
+					<th>Issue</th>
+					<th>Priority</th>
+					<th>Status</th>
+					<th>Assigned to</th>
+					<th>@(showClosed ? "Closed" : string.Empty)</th>
+				</tr>
+			</thead>
+			<tbody>
+				@foreach (var row in tickets)
+				{
+					var ticket = row.Ticket;
+					<tr>
+						<td><a href="maintenance/@ticket.TicketId">#@ticket.TicketId</a></td>
+						<td>
+							@BillingService.ToLocal(ticket.DateReported).ToString("MMM d, yyyy")<br />
+							<small class="text-muted">@row.ReporterName</small>
+						</td>
+						<td>
+							<strong>@(row.EquipmentName ?? "Facility issue")</strong><br />
+							<small class="text-muted">@ticket.Location</small>
+						</td>
+						<td>@Shorten(ticket.IssueDescription)</td>
+						<td><span class="badge @MaintenanceDisplay.PriorityClass(ticket.Priority)">@ticket.Priority</span></td>
+						<td><span class="badge @MaintenanceDisplay.StatusClass(ticket.Status)">@MaintenanceService.StatusName(ticket.Status)</span></td>
+						<td>@(row.TechnicianName ?? "Unassigned")</td>
+						<td>
+							@if (showClosed && ticket.DateResolved is DateTime resolved)
+							{
+								@BillingService.ToLocal(resolved).ToString("MMM d, yyyy")
+							}
+							else
+							{
+								<a href="maintenance/@ticket.TicketId" class="btn btn-sm btn-outline-primary">Open</a>
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	}
+}
+
+@code {
+	private List<TicketRow> tickets = new();
+	private List<Equipment> outOfService = new();
+	private bool isLoading = true;
+	private bool isManager;
+	private bool mineOnly;
+	private bool showClosed;
+	private string? errorMessage;
+	private int userId;
+
+	protected override async Task OnInitializedAsync()
+	{
+		var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		if (int.TryParse(authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out userId))
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			isManager = await BillingAccess.IsManagerAsync(db, userId);
+			mineOnly = !isManager;
+			await LoadAsync();
+		}
+
+		isLoading = false;
+	}
+
+	private async Task LoadAsync()
+	{
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			tickets = await MaintenanceService.GetTicketsAsync(db, !showClosed, mineOnly ? userId : null);
+			outOfService = await db.EquipmentItems.AsNoTracking()
+				.Where(e => e.Status == EquipmentStatus.OutOfOrder)
+				.OrderBy(e => e.Location).ThenBy(e => e.Name)
+				.ToListAsync();
+			errorMessage = null;
+		}
+		catch (Exception)
+		{
+			errorMessage = "We couldn't load the maintenance queue. Please try again.";
+		}
+	}
+
+	private async Task MineChangedAsync(ChangeEventArgs e)
+	{
+		mineOnly = e.Value is true;
+		await LoadAsync();
+	}
+
+	private async Task ClosedChangedAsync(ChangeEventArgs e)
+	{
+		showClosed = e.Value is true;
+		await LoadAsync();
+	}
+
+	private static string Shorten(string text) => text.Length <= 90 ? text : text[..90] + "…";
+}
