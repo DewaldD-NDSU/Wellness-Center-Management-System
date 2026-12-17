@@ -123,6 +123,7 @@
         totalMembers = await db.Members.CountAsync();
         todaysClasses = await db.ProgramSessions.CountAsync(s => s.StartTime >= today && s.StartTime < tomorrow);
         activeReservations = await db.Reservations.CountAsync(r => r.Status == ReservationStatus.Confirmed);
+        // Staff.Role is free text, so trainers are found by matching keywords.
         activeTrainers = await db.Staff.CountAsync(s => s.Status == StaffStatus.Active
             && (s.Role.Contains("Trainer") || s.Role.Contains("Instructor")));
 
@@ -132,7 +133,6 @@
             .Take(5)
             .ToListAsync();
 
-        var sessionIds = sessions.Select(s => s.SessionId).ToList();
         var serviceIds = sessions.Select(s => s.ServiceId).Distinct().ToList();
         var instructorIds = sessions.Select(s => s.InstructorId).Distinct().ToList();
 
@@ -142,17 +142,11 @@
         var instructorNames = await db.Staff
             .Where(s => instructorIds.Contains(s.UserId))
             .ToDictionaryAsync(s => s.UserId, s => s.Name);
-        var confirmedCounts = await db.Reservations
-            .Where(r => sessionIds.Contains(r.ProgramSessionId) && r.Status == ReservationStatus.Confirmed)
-            .GroupBy(r => r.ProgramSessionId)
-            .Select(g => new { SessionId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.SessionId, x => x.Count);
-
         upcomingClasses = sessions.Select(s => new UpcomingClass(
             serviceNames.GetValueOrDefault(s.ServiceId, "Unknown class"),
             instructorNames.GetValueOrDefault(s.InstructorId, "Unassigned"),
             s.StartTime,
-            confirmedCounts.GetValueOrDefault(s.SessionId) < s.MaxCapacity)).ToList();
+            s.CheckCapacity())).ToList(); // same ReservedCount check the Classes page enforces
     }
 
     private record UpcomingClass(string ClassName, string Instructor, DateTime Start, bool IsAvailable);

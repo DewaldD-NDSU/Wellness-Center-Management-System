@@ -255,6 +255,7 @@
 			}
 			else
 			{
+				// Members added here have no password hash, so they can't log in until one is set.
 				db.Members.Add(new Member
 				{
 					Name = name,

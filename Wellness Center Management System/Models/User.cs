@@ -31,6 +31,7 @@ namespace Wellness_Center_Management_System.Models
         [Required]
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
+        // Also the TPH discriminator (see WellnessCenterContext) and the role claim. Role checks match these exact values.
         public string? UserType { get; set; } = "Member"; //Member, Household, Staff, Administrator...
 
         //Constructor to initialize a new user with required properties.
@@ -57,6 +58,7 @@ namespace Wellness_Center_Management_System.Models
             // Logic to record check-in time and update attendance records
         }
 
+        // Placeholder: real deactivation is done per type (Member.MembershipStatus, HouseholdAccount.AccountStatus).
         public void DeactivateAccount()
         {
             // Logic to deactivate the account

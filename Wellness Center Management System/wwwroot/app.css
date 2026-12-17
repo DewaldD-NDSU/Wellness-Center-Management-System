@@ -50,6 +50,61 @@ h1:focus {
     border-color: #929292;
 }
 
+/* Terms of Service drop-up (opened with the #terms link, closed by linking back to #) */
+.terms-dropup {
+    display: none;
+    position: fixed;
+    left: 50%;
+    bottom: 0;
+    transform: translateX(-50%);
+    width: min(100%, 700px);
+    max-height: 70vh;
+    flex-direction: column;
+    background: #fff;
+    border: 1px solid #ced4da;
+    border-bottom: 0;
+    border-radius: 0.75rem 0.75rem 0 0;
+    box-shadow: 0 -0.5rem 1.5rem rgba(0, 0, 0, 0.25);
+    z-index: 1050;
+}
+
+.terms-dropup:target {
+    display: flex;
+    animation: terms-dropup-slide 0.25s ease-out;
+}
+
+.terms-dropup-header,
+.terms-dropup-footer {
+    padding: 0.75rem 1.25rem;
+    display: flex;
+    align-items: center;
+}
+
+.terms-dropup-header {
+    justify-content: space-between;
+    border-bottom: 1px solid #dee2e6;
+}
+
+.terms-dropup-footer {
+    justify-content: flex-end;
+    border-top: 1px solid #dee2e6;
+}
+
+.terms-dropup-body {
+    padding: 1rem 1.25rem;
+    overflow-y: auto;
+}
+
+@keyframes terms-dropup-slide {
+    from {
+        transform: translate(-50%, 100%);
+    }
+
+    to {
+        transform: translate(-50%, 0);
+    }
+}
+
 .form-floating > .form-control-plaintext::placeholder, .form-floating > .form-control::placeholder {
     color: var(--bs-secondary-color);
     text-align: end;

@@ -6,6 +6,8 @@ namespace Wellness_Center_Management_System.Services
 {
     public static class AuthHelper
     {
+        // UserType doubles as the role claim, which is what [Authorize(Roles = ...)] checks.
+        // Administrator staff also get an "Admin" role.
         public static ClaimsPrincipal CreatePrincipal(User user)
         {
             var claims = new List<Claim>
@@ -25,7 +27,7 @@ namespace Wellness_Center_Management_System.Services
                 new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));
         }
 
-        // Only allow redirects back into this site.
+        // Only allow redirects back into this site. Rejects "//host" and "/\host", which browsers treat as external.
         public static bool IsLocalUrl(string? url) =>
             !string.IsNullOrEmpty(url)
             && url[0] == '/'

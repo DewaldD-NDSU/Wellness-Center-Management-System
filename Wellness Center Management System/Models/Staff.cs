@@ -7,6 +7,7 @@ namespace Wellness_Center_Management_System.Models
         [StringLength(100)]
         public string? Certification { get; set; }
 
+        // Free text. Home.razor counts "active trainers" by matching "Trainer" or "Instructor" in this value.
         [Required]
         [StringLength(50, MinimumLength = 2)]
         public string Role { get; set; } = string.Empty;

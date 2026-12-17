@@ -35,6 +35,14 @@ else
         <div class="card mb-3 p-3">
             <h4>@reservation.ServiceName</h4>
 
+            @if (reservation.DependentName is not null)
+            {
+                <p>
+                    <strong>Participant:</strong>
+                    @reservation.DependentName (dependent)
+                </p>
+            }
+
             <p>@reservation.Description</p>
 
             <p>
@@ -87,13 +95,34 @@ else
 
             using var context = DbFactory.CreateDbContext();
 
-            reservations = await (
+            // A household's primary guardian also sees their dependents' reservations.
+            var participantNames = new Dictionary<int, string>();
+
+            var linkedHouseholdId = await context.Members
+                .AsNoTracking()
+                .Where(m => m.UserId == userId)
+                .Select(m => m.LinkedHouseholdId)
+                .FirstOrDefaultAsync();
+
+            if (linkedHouseholdId is int householdId &&
+                await context.Households.AnyAsync(h =>
+                    h.HouseholdId == householdId && h.PrimaryGuardianId == userId))
+            {
+                participantNames = await context.Members
+                    .AsNoTracking()
+                    .Where(m => m.LinkedHouseholdId == householdId && m.UserId != userId)
+                    .ToDictionaryAsync(m => m.UserId, m => m.Name);
+            }
+
+            var memberIds = participantNames.Keys.Append(userId).ToList();
+
+            var results = await (
                 from r in context.Reservations.AsNoTracking()
                 join ps in context.ProgramSessions.AsNoTracking()
                     on r.ProgramSessionId equals ps.SessionId
                 join service in context.ServiceCatalogs.AsNoTracking()
                     on ps.ServiceId equals service.ServiceId
-                where r.MemberId == userId
+                where memberIds.Contains(r.MemberId)
                 orderby ps.StartTime
                 select new ReservationViewModel
                 {
@@ -103,9 +132,17 @@ else
                     StartTime = ps.StartTime,
                     EndTime = ps.EndTime,
                     RoomLocation = ps.RoomLocation,
-                    Status = r.Status
+                    Status = r.Status,
+                    MemberId = r.MemberId
                 }
             ).ToListAsync();
+
+            foreach (var result in results)
+            {
+                result.DependentName = participantNames.GetValueOrDefault(result.MemberId);
+            }
+
+            reservations = results;
         }
         catch (Exception)
         {
@@ -126,5 +163,7 @@ else
         public DateTime EndTime { get; set; }
         public string RoomLocation { get; set; } = string.Empty;
         public ReservationStatus Status { get; set; }
+        public int MemberId { get; set; }
+        public string? DependentName { get; set; }
     }
 }

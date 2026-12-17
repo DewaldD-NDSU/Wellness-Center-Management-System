@@ -1,5 +1,6 @@
 @page "/register"
 @attribute [ExcludeFromInteractiveRouting]
+@* Rendered statically (not interactive) because signing in has to set a cookie on the HTTP response. *@
 @using System.ComponentModel.DataAnnotations
 @using Microsoft.AspNetCore.Authentication
 @using Microsoft.AspNetCore.Authentication.Cookies
@@ -51,6 +52,16 @@
 			<InputText id="confirm" type="password" class="form-control" @bind-Value="Input.ConfirmPassword" autocomplete="new-password" />
 		</div>
 
+		<div class="mb-3">
+			<div class="form-check">
+				<InputCheckbox id="consent" class="form-check-input" @bind-Value="Input.AgreedToTerms" />
+				<label for="consent" class="form-check-label">
+					I consent to the <a href="#terms">Terms of Service</a>
+				</label>
+			</div>
+			<ValidationMessage For="() => Input.AgreedToTerms" class="text-danger" />
+		</div>
+
 		<button type="submit" class="btn btn-primary">Sign up</button>
 	</EditForm>
 
@@ -59,6 +70,28 @@
 		<a href="@LoginUrl">Log in</a>
 	</p>
 </div>
+
+@* Opened by the #terms link above via the CSS :target selector, so it works on this statically rendered page. *@
+<section id="terms" class="terms-dropup" aria-labelledby="terms-title">
+	<div class="terms-dropup-header">
+		<h2 id="terms-title" class="h5 mb-0">Terms of Service</h2>
+		<a href="#" class="btn btn-sm btn-outline-secondary">Close</a>
+	</div>
+	<div class="terms-dropup-body">
+		<p><em>Sample terms for demonstration only. Version @TermsVersion.</em></p>
+		<ol>
+			<li><strong>Membership.</strong> Your account is for your personal use. Please keep your login details private.</li>
+			<li><strong>Facility use.</strong> Follow posted rules and staff instructions, and use equipment responsibly.</li>
+			<li><strong>Health.</strong> You confirm you are able to take part in physical activity and will tell staff about any health concerns.</li>
+			<li><strong>Reservations.</strong> Cancel classes you can no longer attend so others can take your spot.</li>
+			<li><strong>Privacy.</strong> We store your contact details to manage your membership and will not sell them.</li>
+			<li><strong>Deactivation.</strong> You may deactivate your account at any time from your account page.</li>
+		</ol>
+	</div>
+	<div class="terms-dropup-footer">
+		<a href="#" class="btn btn-primary">Close</a>
+	</div>
+</section>
 
 @code {
 	[CascadingParameter]
@@ -69,6 +102,8 @@
 
 	[SupplyParameterFromQuery]
 	private string? ReturnUrl { get; set; }
+
+	private const string TermsVersion = "1.0";
 
 	private string? errorMessage;
 
@@ -87,6 +122,7 @@
 		}
 
 		// Self-registration always creates a Member; staff/admin accounts are created by an admin.
+		// Date of birth isn't collected at sign-up, so it keeps its default until it is set elsewhere.
 		var member = new Member
 		{
 			Name = Input.Name.Trim(),
@@ -108,6 +144,17 @@
 			errorMessage = "An account with this email already exists.";
 			return;
 		}
+
+		// Saved separately from the member because the consent needs the generated UserId.
+		var consent = new PolicyConsent
+		{
+			MemberId = member.UserId,
+			DocumentType = "Terms of Service",
+			Version = TermsVersion
+		};
+		consent.RecordSignature($"web-signup-{Guid.NewGuid():N}");
+		db.PolicyConsents.Add(consent);
+		await db.SaveChangesAsync();
 
 		await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, AuthHelper.CreatePrincipal(member));
 
@@ -137,5 +184,9 @@
 		[Compare(nameof(Password), ErrorMessage = "The passwords do not match.")]
 		[Display(Name = "Confirm password")]
 		public string ConfirmPassword { get; set; } = string.Empty;
+
+		// A bool can't use [Required] (false is a value), so require exactly "true" via a range check.
+		[Range(typeof(bool), "true", "true", ErrorMessage = "You must consent to the Terms of Service to sign up.")]
+		public bool AgreedToTerms { get; set; }
 	}
 }

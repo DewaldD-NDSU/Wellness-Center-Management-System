@@ -24,7 +24,11 @@ namespace Wellness_Center_Management_System.Models
             DateTime ShiftEnd
         );
 
-        Dictionary<DateRange, List<object>> Schedule = new Dictionary<DateRange, List<object>>();
+        // In-memory only (a private field, not persisted by EF); the saved data is just StaffId, AssignedRole and LocationZone.
+        // A named type (rather than an anonymous object) so entries can be read back with their real types.
+        private readonly record struct ShiftAssignment(int StaffId, string AssignedRole, string LocationZone);
+
+        Dictionary<DateRange, List<ShiftAssignment>> Schedule = new Dictionary<DateRange, List<ShiftAssignment>>();
 
 
         //Create a shift for a staff member with the specified role and location zone.
@@ -33,43 +37,38 @@ namespace Wellness_Center_Management_System.Models
             var dateRange = new DateRange(shiftStart, shiftEnd);
             if (!Schedule.ContainsKey(dateRange))
             {
-                Schedule[dateRange] = new List<object>();
+                Schedule[dateRange] = new List<ShiftAssignment>();
             }
-            Schedule[dateRange].Add(new { StaffId = staffId, AssignedRole = assignedRole, LocationZone = locationZone });
+            Schedule[dateRange].Add(new ShiftAssignment(staffId, assignedRole, locationZone));
         }
 
-        //Update the availability of a staff member for a specific shift, ensuring that the staff member is already assigned to that shift.
+        // Moves the shift currently stored under `key` to the new shiftStart/shiftEnd, provided the staff member is assigned to it.
         public void UpdateAvailability(int staffId, DateTime shiftStart, DateTime shiftEnd, DateRange key)
         {
-            bool hasFound = false;
             var dateRange = new DateRange(shiftStart, shiftEnd);
 
-            if (!Schedule.ContainsKey(dateRange))
+            if (!Schedule.TryGetValue(key, out var assignments))
             {
                 throw new KeyNotFoundException("Shift not found for the specified date range.");
             }
 
-            foreach (var entry in Schedule)
-            {
-                object retrieve = entry.Value.First();
-                int id = (int) retrieve;
-
-                if (id == staffId)
-                {
-                    hasFound = true;
-                    break;
-                }
-            }
-
-            if (!hasFound)
+            if (!assignments.Any(a => a.StaffId == staffId))
             {
                 throw new KeyNotFoundException("Staff member not found in the specified shift.");
             }
 
-            List<object> old = Schedule[key];
-            Schedule.Remove(key);
-            Schedule[dateRange] = old;
-
+            if (!key.Equals(dateRange))
+            {
+                if (Schedule.TryGetValue(dateRange, out var existing))
+                {
+                    existing.AddRange(assignments);
+                }
+                else
+                {
+                    Schedule[dateRange] = assignments;
+                }
+                Schedule.Remove(key);
+            }
         }
 
         public void VerifyCertifications()

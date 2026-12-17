@@ -3,6 +3,7 @@
 @code {
 	protected override void OnInitialized()
 	{
+		// forceLoad because the login page is statically rendered so it can set the auth cookie.
 		var returnUrl = "/" + Navigation.ToBaseRelativePath(Navigation.Uri);
 		Navigation.NavigateTo($"login?ReturnUrl={Uri.EscapeDataString(returnUrl)}", forceLoad: true);
 	}

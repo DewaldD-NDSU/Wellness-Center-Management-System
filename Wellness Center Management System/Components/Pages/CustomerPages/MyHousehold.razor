@@ -1,0 +1,575 @@
+@page "/my-household"
+
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@using Wellness_Center_Management_System.Services
+
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+
+<PageTitle>My Household</PageTitle>
+
+<div class="container mt-4">
+
+	<h1>My Household</h1>
+
+	<p>Manage the dependents in your household and register them for youth programs.</p>
+
+	@if (isLoading)
+	{
+		<p>Loading your household...</p>
+	}
+	else if (guardian is null)
+	{
+		<p class="text-danger">@(errorMessage ?? "A member account is required to manage a household.")</p>
+	}
+	else if (!canManage)
+	{
+		<div class="alert alert-info">
+			You are part of a household, but only its primary guardian can add or edit dependents.
+		</div>
+	}
+	else
+	{
+		@if (!string.IsNullOrEmpty(statusMessage))
+		{
+			<div class="alert alert-success">@statusMessage</div>
+		}
+
+		@if (household is not null)
+		{
+			<div class="card mb-3 p-3">
+				<h4>Household Details</h4>
+				<p class="mb-1"><strong>Address:</strong> @household.Address</p>
+				<p class="mb-0">
+					<strong>Emergency Contact:</strong>
+					@household.EmergencyContactName (@household.EmergencyContactPhone)
+				</p>
+			</div>
+		}
+
+		<div class="card mb-3">
+			<div class="card-header d-flex justify-content-between align-items-center">
+				<h4 class="mb-0">Household Members</h4>
+				@if (!showForm)
+				{
+					<button type="button" class="btn btn-primary" @onclick="StartAdd">Add Dependent</button>
+				}
+			</div>
+
+			<div class="table-responsive">
+				<table class="table align-middle mb-0">
+					<thead>
+						<tr>
+							<th>Name</th>
+							<th>Role</th>
+							<th>Age</th>
+							<th>Phone</th>
+							<th>Membership</th>
+							<th>Upcoming Reservations</th>
+							<th>Youth Consent</th>
+							<th></th>
+						</tr>
+					</thead>
+					<tbody>
+						<tr>
+							<td>@guardian.Name</td>
+							<td>Primary guardian (you)</td>
+							<td>@AgeText(guardian)</td>
+							<td>@(guardian.Phone ?? "Not provided")</td>
+							<td>@MembershipText(guardian)</td>
+							<td>&mdash;</td>
+							<td>&mdash;</td>
+							<td></td>
+						</tr>
+
+						@foreach (var dependent in dependents)
+						{
+							<tr>
+								<td>@dependent.Name</td>
+								<td>Dependent</td>
+								<td>@AgeText(dependent)</td>
+								<td>@(dependent.Phone ?? "Not provided")</td>
+								<td>@MembershipText(dependent)</td>
+								<td>@(upcomingCounts.GetValueOrDefault(dependent.UserId))</td>
+								<td>
+									@if (consentOnFile.Contains(dependent.UserId))
+									{
+										<span class="badge bg-success">On file</span>
+									}
+									else
+									{
+										<span class="badge bg-secondary">None</span>
+									}
+								</td>
+								<td class="text-end text-nowrap">
+									<button type="button" class="btn btn-sm btn-outline-secondary"
+											@onclick="() => StartEdit(dependent)">
+										Edit
+									</button>
+									<a class="btn btn-sm btn-primary" href="classes?dependent=@dependent.UserId">
+										Register for programs
+									</a>
+								</td>
+							</tr>
+						}
+
+						@if (dependents.Count == 0)
+						{
+							<tr>
+								<td colspan="8" class="text-muted">No dependents have been added yet.</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		</div>
+
+		@if (showForm)
+		{
+			<div class="card mb-3 p-3">
+				<h4>@(editingId is null ? "Add Dependent" : "Edit Dependent")</h4>
+
+				@if (formErrors.Count > 0)
+				{
+					<div class="alert alert-danger">
+						<ul class="mb-0">
+							@foreach (var error in formErrors)
+							{
+								<li>@error</li>
+							}
+						</ul>
+					</div>
+				}
+
+				<EditForm Model="form" OnValidSubmit="SaveAsync">
+					<DataAnnotationsValidator />
+					<ValidationSummary class="text-danger" />
+
+					<div class="row">
+						<div class="col-md-4 mb-3">
+							<label for="dep-name" class="form-label">Full name</label>
+							<InputText id="dep-name" class="form-control" @bind-Value="form.Name" />
+						</div>
+
+						<div class="col-md-4 mb-3">
+							<label for="dep-dob" class="form-label">Date of birth</label>
+							<InputDate id="dep-dob" class="form-control" @bind-Value="form.DateOfBirth"
+									   max="@DateTime.Today.ToString("yyyy-MM-dd")" />
+						</div>
+
+						<div class="col-md-4 mb-3">
+							<label for="dep-phone" class="form-label">Phone (optional)</label>
+							<InputText id="dep-phone" class="form-control" @bind-Value="form.Phone" />
+						</div>
+					</div>
+
+					@if (editingId is null)
+					{
+						@if (household is null)
+						{
+							<p class="text-muted">
+								This is your first dependent, so we need a few details to set up your household.
+							</p>
+
+							<div class="row">
+								<div class="col-md-12 mb-3">
+									<label for="hh-address" class="form-label">Household address</label>
+									<InputText id="hh-address" class="form-control" @bind-Value="form.Address" />
+								</div>
+
+								<div class="col-md-6 mb-3">
+									<label for="hh-contact" class="form-label">Emergency contact name</label>
+									<InputText id="hh-contact" class="form-control" @bind-Value="form.EmergencyContactName" />
+								</div>
+
+								<div class="col-md-6 mb-3">
+									<label for="hh-phone" class="form-label">Emergency contact phone</label>
+									<InputText id="hh-phone" class="form-control" @bind-Value="form.EmergencyContactPhone" />
+								</div>
+							</div>
+						}
+
+						<div class="form-check mb-3">
+							<InputCheckbox id="dep-consent" class="form-check-input" @bind-Value="form.GuardianConsent" />
+							<label for="dep-consent" class="form-check-label">
+								I am this child's parent or legal guardian and I consent to their
+								participation in youth programs.
+							</label>
+						</div>
+					}
+
+					<button type="submit" class="btn btn-primary" disabled="@isSaving">
+						@(editingId is null ? "Add Dependent" : "Save Changes")
+					</button>
+					<button type="button" class="btn btn-outline-secondary ms-2" @onclick="CloseForm">Cancel</button>
+				</EditForm>
+			</div>
+		}
+	}
+
+</div>
+
+@code {
+	private const string YouthConsentDocument = "Youth Participation Consent";
+	private const string YouthConsentVersion = "2.1";
+
+	// Opened from the portal's "Add Dependent" button (?add=true) to show the form straight away.
+	[SupplyParameterFromQuery(Name = "add")]
+	private bool? AddRequested { get; set; }
+
+	private Member? guardian;
+	private Household? household;
+	private List<Member> dependents = new();
+	private Dictionary<int, int> upcomingCounts = new();
+	private HashSet<int> consentOnFile = new();
+
+	private bool isLoading = true;
+	private bool canManage;
+	private bool showForm;
+	private bool isSaving;
+	private int guardianId;
+	private int? editingId;
+
+	private string? errorMessage;
+	private string? statusMessage;
+	private List<string> formErrors = new();
+	private DependentForm form = new();
+
+	protected override async Task OnInitializedAsync()
+	{
+		try
+		{
+			var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+
+			if (!int.TryParse(authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out guardianId))
+			{
+				errorMessage = "Unable to identify your account.";
+				return;
+			}
+
+			await LoadAsync();
+
+			if (AddRequested == true && canManage)
+			{
+				StartAdd();
+			}
+		}
+		catch (Exception)
+		{
+			guardian = null;
+			errorMessage = "There was a problem loading your household.";
+		}
+		finally
+		{
+			isLoading = false;
+		}
+	}
+
+	private async Task LoadAsync()
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+
+		guardian = await db.Members
+			.AsNoTracking()
+			.Include(m => m.MembershipPlan)
+			.FirstOrDefaultAsync(m => m.UserId == guardianId);
+
+		household = null;
+		dependents = new();
+		upcomingCounts = new();
+		consentOnFile = new();
+		canManage = false;
+
+		if (guardian is null)
+		{
+			return;
+		}
+
+		// A member with no household can start one; otherwise only the primary guardian may manage it.
+		if (guardian.LinkedHouseholdId is not int householdId)
+		{
+			canManage = true;
+			return;
+		}
+
+		household = await db.Households
+			.AsNoTracking()
+			.FirstOrDefaultAsync(h => h.HouseholdId == householdId);
+
+		if (household?.PrimaryGuardianId != guardianId)
+		{
+			household = null;
+			return;
+		}
+
+		canManage = true;
+
+		dependents = await db.Members
+			.AsNoTracking()
+			.Include(m => m.MembershipPlan)
+			.Where(m => m.LinkedHouseholdId == householdId && m.UserId != guardianId)
+			.OrderBy(m => m.Name)
+			.ToListAsync();
+
+		var dependentIds = dependents.Select(d => d.UserId).ToList();
+		var now = DateTime.Now;
+
+		upcomingCounts = await (
+			from r in db.Reservations.AsNoTracking()
+			join ps in db.ProgramSessions.AsNoTracking() on r.ProgramSessionId equals ps.SessionId
+			where dependentIds.Contains(r.MemberId)
+				&& r.Status == ReservationStatus.Confirmed
+				&& ps.StartTime >= now
+			group r by r.MemberId into g
+			select new { MemberId = g.Key, Count = g.Count() }
+		).ToDictionaryAsync(x => x.MemberId, x => x.Count);
+
+		var consentIds = await db.PolicyConsents
+			.AsNoTracking()
+			.Where(c => dependentIds.Contains(c.MemberId)
+				&& c.DocumentType == YouthConsentDocument
+				&& c.SignedTimestamp != null)
+			.Select(c => c.MemberId)
+			.ToListAsync();
+
+		consentOnFile = consentIds.ToHashSet();
+	}
+
+	private void StartAdd()
+	{
+		editingId = null;
+		form = new DependentForm();
+		formErrors.Clear();
+		statusMessage = null;
+		showForm = true;
+	}
+
+	private void StartEdit(Member dependent)
+	{
+		editingId = dependent.UserId;
+		form = new DependentForm
+		{
+			Name = dependent.Name,
+			DateOfBirth = AgeHelper.HasDateOfBirth(dependent.DateOfBirth) ? dependent.DateOfBirth : null,
+			Phone = dependent.Phone
+		};
+		formErrors.Clear();
+		statusMessage = null;
+		showForm = true;
+	}
+
+	private void CloseForm()
+	{
+		showForm = false;
+		editingId = null;
+		formErrors.Clear();
+	}
+
+	private async Task SaveAsync()
+	{
+		if (isSaving)
+		{
+			return;
+		}
+
+		formErrors.Clear();
+		statusMessage = null;
+
+		var dateOfBirth = form.DateOfBirth!.Value.Date;
+
+		if (dateOfBirth > DateTime.Today)
+		{
+			formErrors.Add("Date of birth cannot be in the future.");
+		}
+		else if (AgeHelper.CalculateAge(dateOfBirth) >= 18)
+		{
+			formErrors.Add("Dependents must be under 18 years old.");
+		}
+
+		if (editingId is null && !form.GuardianConsent)
+		{
+			formErrors.Add("You must confirm you are the parent or legal guardian and consent to youth participation.");
+		}
+
+		Household? newHousehold = null;
+		if (editingId is null && household is null)
+		{
+			newHousehold = new Household
+			{
+				PrimaryGuardianId = guardianId,
+				Address = form.Address?.Trim() ?? string.Empty,
+				EmergencyContactName = form.EmergencyContactName?.Trim() ?? string.Empty,
+				EmergencyContactPhone = form.EmergencyContactPhone?.Trim() ?? string.Empty
+			};
+
+			var results = new List<ValidationResult>();
+			if (!Validator.TryValidateObject(newHousehold, new ValidationContext(newHousehold), results, true))
+			{
+				formErrors.AddRange(results.Select(r => r.ErrorMessage ?? "The household details are invalid."));
+			}
+		}
+
+		if (formErrors.Count > 0)
+		{
+			return;
+		}
+
+		isSaving = true;
+
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+
+			var guardianEntity = await db.Members.FirstOrDefaultAsync(m => m.UserId == guardianId);
+			if (guardianEntity is null)
+			{
+				formErrors.Add("Your member account could not be found.");
+				return;
+			}
+
+			Household? targetHousehold = null;
+			if (guardianEntity.LinkedHouseholdId is int householdId)
+			{
+				targetHousehold = await db.Households
+					.FirstOrDefaultAsync(h => h.HouseholdId == householdId && h.PrimaryGuardianId == guardianId);
+
+				if (targetHousehold is null)
+				{
+					formErrors.Add("Only the primary guardian can manage dependents.");
+					return;
+				}
+			}
+
+			await using var transaction = await db.Database.BeginTransactionAsync();
+			var phone = string.IsNullOrWhiteSpace(form.Phone) ? null : form.Phone.Trim();
+
+			// Edits only touch dependents already in the guardian's own household, never an arbitrary member id.
+			if (editingId is int dependentId)
+			{
+				var dependent = targetHousehold is null
+					? null
+					: await db.Members.FirstOrDefaultAsync(m =>
+						m.UserId == dependentId
+						&& m.UserId != guardianId
+						&& m.LinkedHouseholdId == targetHousehold.HouseholdId);
+
+				if (dependent is null)
+				{
+					formErrors.Add("That dependent could not be found in your household.");
+					return;
+				}
+
+				dependent.Name = form.Name.Trim();
+				dependent.DateOfBirth = dateOfBirth;
+				dependent.Phone = phone;
+
+				await db.SaveChangesAsync();
+				statusMessage = $"{dependent.Name} was updated.";
+			}
+			else
+			{
+				if (targetHousehold is null)
+				{
+					targetHousehold = newHousehold!;
+					db.Households.Add(targetHousehold);
+					await db.SaveChangesAsync();
+
+					guardianEntity.LinkedHouseholdId = targetHousehold.HouseholdId;
+				}
+
+				// Dependents never sign in themselves, so they get a unique placeholder email.
+				var dependent = new Member
+				{
+					Name = form.Name.Trim(),
+					Email = $"dependent-{Guid.NewGuid():N}@household.invalid",
+					Phone = phone,
+					CreatedAt = DateTime.UtcNow,
+					UserType = "Member",
+					MembershipStatus = MemberMembershipStatus.Active,
+					DateOfBirth = dateOfBirth,
+					LinkedHouseholdId = targetHousehold.HouseholdId
+				};
+
+				db.Members.Add(dependent);
+				await db.SaveChangesAsync();
+
+				// Reassigned (not Add) so EF reliably detects the change to the JSON list.
+				targetHousehold.DependentMemberIds = targetHousehold.DependentMemberIds
+					.Append(dependent.UserId)
+					.ToList();
+
+				var consent = new PolicyConsent
+				{
+					MemberId = dependent.UserId,
+					DocumentType = YouthConsentDocument,
+					Version = YouthConsentVersion
+				};
+				consent.RecordSignature($"guardian-{guardianId}-{Guid.NewGuid():N}");
+				db.PolicyConsents.Add(consent);
+
+				await db.SaveChangesAsync();
+				statusMessage = $"{dependent.Name} was added to your household.";
+			}
+
+			await transaction.CommitAsync();
+		}
+		catch (DbUpdateException)
+		{
+			statusMessage = null;
+			formErrors.Add("There was a problem saving this dependent. Please try again.");
+			return;
+		}
+		finally
+		{
+			isSaving = false;
+		}
+
+		CloseForm();
+		await LoadAsync();
+	}
+
+	private static string AgeText(Member member) =>
+		AgeHelper.HasDateOfBirth(member.DateOfBirth)
+			? $"{AgeHelper.CalculateAge(member.DateOfBirth)} ({member.DateOfBirth:MMM d, yyyy})"
+			: "Not set";
+
+	private string MembershipText(Member member)
+	{
+		var status = member.MembershipStatus.ToString();
+
+		if (member.MembershipPlan is not null)
+		{
+			return $"{member.MembershipPlan.PlanName} ({status})";
+		}
+
+		if (member.UserId != guardianId && guardian?.MembershipPlan is not null)
+		{
+			return $"{guardian.MembershipPlan.PlanName} - guardian's plan ({status})";
+		}
+
+		return $"No plan ({status})";
+	}
+
+	private sealed class DependentForm
+	{
+		[Required]
+		[StringLength(100, MinimumLength = 2)]
+		public string Name { get; set; } = string.Empty;
+
+		[Required(ErrorMessage = "Date of birth is required.")]
+		public DateTime? DateOfBirth { get; set; }
+
+		[Phone]
+		[StringLength(20)]
+		public string? Phone { get; set; }
+
+		public string? Address { get; set; }
+
+		public string? EmergencyContactName { get; set; }
+
+		public string? EmergencyContactPhone { get; set; }
+
+		public bool GuardianConsent { get; set; }
+	}
+}

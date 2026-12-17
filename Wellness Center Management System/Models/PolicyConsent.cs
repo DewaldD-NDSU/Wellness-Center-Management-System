@@ -8,6 +8,7 @@ namespace Wellness_Center_Management_System.Models
         [Key]
         public int ConsentId { get; set; }
 
+        // For a dependent, this is the dependent's id; the signature token records which guardian consented.
         [Range(1, int.MaxValue)]
         public int MemberId { get; set; }
 
@@ -19,6 +20,7 @@ namespace Wellness_Center_Management_System.Models
         [StringLength(30, MinimumLength = 1)]
         public string Version { get; set; } = string.Empty;
 
+        // A consent only counts as signed once this is set (see RecordSignature).
         public DateTime? SignedTimestamp { get; set; }
 
         [StringLength(500)]

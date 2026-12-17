@@ -2,6 +2,7 @@
 
 namespace Wellness_Center_Management_System.Models
 {
+    // A shared login for a household, separate from the guardian's own Member account.
     public class HouseholdAccount : User
     {
         [Range(1, int.MaxValue)]

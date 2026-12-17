@@ -25,6 +25,8 @@ namespace Wellness_Center_Management_System.Models
         [StringLength(20)]
         public string EmergencyContactPhone { get; set; } = string.Empty;
 
+        // Stored as JSON in a single column. Member.LinkedHouseholdId is what the pages query;
+        // this list is kept in step with it when dependents are added.
         public List<int> DependentMemberIds { get; set; } = new();
 
         public void AddDependent(int dependentId)

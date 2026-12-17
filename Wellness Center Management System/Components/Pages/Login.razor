@@ -1,5 +1,6 @@
 @page "/login"
 @attribute [ExcludeFromInteractiveRouting]
+@* Rendered statically (not interactive) because signing in has to set a cookie on the HTTP response. *@
 @using System.ComponentModel.DataAnnotations
 @using Microsoft.AspNetCore.Authentication
 @using Microsoft.AspNetCore.Authentication.Cookies
@@ -76,6 +77,14 @@
 				== PasswordVerificationResult.Failed)
 		{
 			errorMessage = "Invalid email or password.";
+			return;
+		}
+
+		// Checked only after the password, so the account's status isn't revealed to someone who doesn't know it.
+		if (user is Member { MembershipStatus: MemberMembershipStatus.Inactive }
+			|| user is HouseholdAccount { AccountStatus: HouseholdAccountStatus.Inactive })
+		{
+			errorMessage = "This account has been deactivated.";
 			return;
 		}
 

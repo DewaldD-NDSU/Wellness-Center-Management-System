@@ -8,6 +8,7 @@ namespace Wellness_Center_Management_System.Models
         [Key]
         public int ReservationId { get; set; }
 
+        // The person attending. For a dependent booked by their guardian this is the dependent's id, not the guardian's.
         [Range(1, int.MaxValue)]
         public int MemberId { get; set; }
 

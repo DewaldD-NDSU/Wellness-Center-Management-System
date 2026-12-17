@@ -16,6 +16,7 @@ namespace Wellness_Center_Management_System.Data
                 throw new NullReferenceException("Null User Dbset");
             }
 
+            // Seed only an empty database, so restarting the app never duplicates data.
             if (context.Users.Any()) return;
 
             using var transaction = context.Database.BeginTransaction();
@@ -285,6 +286,7 @@ namespace Wellness_Center_Management_System.Data
             var membersByEmail = context.Members.ToDictionary(member => member.Email);
             var staffByEmail = context.Staff.ToDictionary(staff => staff.Email);
 
+            // Spread the seeded members across the plans so every tier has someone on it.
             var plans = context.MembershipPlans.OrderBy(plan => plan.TierLevel).ToList();
             var memberIndex = 0;
             foreach (var seededMember in membersByEmail.Values.OrderBy(m => m.UserId))
@@ -393,6 +395,7 @@ namespace Wellness_Center_Management_System.Data
                     LocationZone = "Reception"
                 });
 
+            // Sessions start relative to now so the dashboard and classes pages always have upcoming sessions.
             // Session IDs 1-6 line up with the ProgramSessionId/SessionId values used below.
             var sessionStart = DateTime.Now.AddHours(1);
             sessionStart = new DateTime(sessionStart.Year, sessionStart.Month, sessionStart.Day, sessionStart.Hour, 0, 0);

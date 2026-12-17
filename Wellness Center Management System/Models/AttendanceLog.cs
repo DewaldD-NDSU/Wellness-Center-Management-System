@@ -24,6 +24,7 @@ namespace Wellness_Center_Management_System.Models
         [Required]
         public AttendanceStatus Status { get; set; }
 
+        // In-memory only (a private field, not persisted by EF).
         Dictionary<DateTime, List<AttendanceLog>> attendanceHistory = new Dictionary<DateTime, List<AttendanceLog>>();
 
         //Creates and records a new attendance log entry for a participant in a session.

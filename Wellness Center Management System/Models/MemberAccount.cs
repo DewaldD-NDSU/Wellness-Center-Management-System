@@ -7,12 +7,15 @@ namespace Wellness_Center_Management_System.Models
         [Required]
         public MemberMembershipStatus MembershipStatus { get; set; } = MemberMembershipStatus.Active;
 
+        // Set on the guardian and every dependent. The guardian is whoever Household.PrimaryGuardianId points to.
         public int? LinkedHouseholdId { get; set; }
 
+        // Null means no plan of their own; a household dependent then uses the guardian's plan for eligibility.
         public int? MembershipPlanId { get; set; }
 
         public MembershipPlan? MembershipPlan { get; set; }
 
+        // Accounts created before this was collected hold DateTime.MinValue; see AgeHelper.HasDateOfBirth.
         [Required]
         [DataType(DataType.Date)]
         public DateTime DateOfBirth { get; set; }
@@ -26,7 +29,7 @@ namespace Wellness_Center_Management_System.Models
     public enum MemberMembershipStatus
     {
         Active,
-        Inactive,
+        Inactive, // Also set when a member deactivates their own account.
         Holding
     }
 }

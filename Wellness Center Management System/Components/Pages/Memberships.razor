@@ -258,6 +258,7 @@
 		}
 		else
 		{
+			// New plans go on the next tier up, and billing defaults to monthly (the form has no field for either).
 			var nextTier = (await db.MembershipPlans.MaxAsync(p => (int?)p.TierLevel) ?? 0) + 1;
 
 			db.MembershipPlans.Add(new MembershipPlan

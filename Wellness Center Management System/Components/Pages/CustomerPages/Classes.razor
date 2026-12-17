@@ -5,6 +5,7 @@
 @using Microsoft.EntityFrameworkCore
 @using Wellness_Center_Management_System.Data
 @using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
 
 @inject IDbContextFactory<WellnessCenterContext> DbFactory
 @inject AuthenticationStateProvider AuthenticationStateProvider
@@ -31,7 +32,7 @@
     }
     else
     {
-        @if (currentMember is null)
+        @if (currentMember is null || participant is null)
         {
             <div class="alert alert-info">
                 Log in with a member account to view your service eligibility
@@ -40,15 +41,33 @@
         }
         else
         {
+            @if (dependents.Count > 0)
+            {
+                <div class="mb-3">
+                    <label for="participant" class="form-label"><strong>Registering for</strong></label>
+                    <select id="participant" class="form-select" value="@participant.UserId" @onchange="OnParticipantChanged">
+                        <option value="@currentMember.UserId">Myself (@currentMember.Name)</option>
+                        @foreach (var dependent in dependents)
+                        {
+                            <option value="@dependent.UserId">@dependent.Name (dependent)</option>
+                        }
+                    </select>
+                </div>
+            }
+
             <div class="alert alert-info">
-                <strong>Your membership:</strong>
-                @(currentMember.MembershipPlan?.PlanName ?? "No membership plan selected")
+                <strong>@(IsDependentSelected ? $"{participant.Name}'s membership:" : "Your membership:")</strong>
+                @(participantPlan?.PlanName ?? "No membership plan selected")
+                @if (IsDependentSelected && participant.MembershipPlan is null && participantPlan is not null)
+                {
+                    <span>(guardian's plan)</span>
+                }
                 <br />
-                <strong>Your age:</strong>
+                <strong>@(IsDependentSelected ? $"{participant.Name}'s age:" : "Your age:")</strong>
                 @(memberAge?.ToString() ?? "Unavailable")
                 <br />
                 <strong>Membership status:</strong>
-                @currentMember.MembershipStatus
+                @participant.MembershipStatus
             </div>
         }
 
@@ -91,7 +110,7 @@
                                     Service Unavailable
                                 </span>
                             }
-                            else if (currentMember is null)
+                            else if (currentMember is null || participant is null)
                             {
                                 <span class="badge bg-secondary">
                                     Member Login Required
@@ -110,7 +129,7 @@
                                 </span>
                             }
 
-                            @if (currentMember is not null &&
+                            @if (participant is not null &&
                                  fitnessClass.EligibilityReasons.Count > 0)
                             {
                                 <ul class="mt-2">
@@ -166,7 +185,7 @@
                                         else if (!fitnessClass.IsEligible)
                                         {
                                             <span class="badge bg-danger">
-                                                You are not eligible
+                                                @(IsDependentSelected ? $"{participant!.Name} is not eligible" : "You are not eligible")
                                             </span>
                                         }
                                         else if (session.AvailableSpots <= 0)
@@ -213,8 +232,21 @@
 @code {
     private List<ServiceViewModel> classes = new();
 
+    // currentMember is the logged-in user; participant is who is being registered (themselves or a dependent).
     private Member? currentMember;
+    private Member? participant;
+    private MembershipPlan? participantPlan;
+    private List<Member> dependents = new();
     private int? memberAge;
+
+    // Preselects a dependent when arriving from the household pages (?dependent=id); ignored unless they are in the user's household.
+    [SupplyParameterFromQuery(Name = "dependent")]
+    private int? DependentId { get; set; }
+
+    private bool IsDependentSelected =>
+        currentMember is not null &&
+        participant is not null &&
+        participant.UserId != currentMember.UserId;
 
     private bool isLoading = true;
     private string? errorMessage;
@@ -243,7 +275,11 @@
 
                 if (currentMember is not null)
                 {
-                    memberAge = CalculateAge(currentMember.DateOfBirth);
+                    dependents = await LoadDependentsAsync(context, currentMember);
+
+                    SelectParticipant(
+                        dependents.FirstOrDefault(d => d.UserId == DependentId)
+                        ?? currentMember);
                 }
             }
 
@@ -301,28 +337,88 @@
         }
     }
 
-    private static int CalculateAge(DateTime dateOfBirth)
-    {
-        var today = DateTime.Today;
-        var age = today.Year - dateOfBirth.Year;
+    private static int? CalculateAgeOrNull(DateTime dateOfBirth) =>
+        AgeHelper.HasDateOfBirth(dateOfBirth)
+            ? AgeHelper.CalculateAge(dateOfBirth)
+            : null;
 
-        if (dateOfBirth.Date > today.AddYears(-age))
+    private static int CalculateAge(DateTime dateOfBirth) =>
+        AgeHelper.CalculateAge(dateOfBirth);
+
+    // Only the household's primary guardian can register its dependents.
+    private static async Task<List<Member>> LoadDependentsAsync(
+        WellnessCenterContext context, Member guardian)
+    {
+        if (guardian.LinkedHouseholdId is not int householdId)
         {
-            age--;
+            return new List<Member>();
         }
 
-        return age;
+        var isPrimaryGuardian = await context.Households
+            .AnyAsync(h => h.HouseholdId == householdId &&
+                           h.PrimaryGuardianId == guardian.UserId);
+
+        if (!isPrimaryGuardian)
+        {
+            return new List<Member>();
+        }
+
+        return await context.Members
+            .AsNoTracking()
+            .Include(m => m.MembershipPlan)
+            .Where(m => m.LinkedHouseholdId == householdId &&
+                        m.UserId != guardian.UserId)
+            .OrderBy(m => m.Name)
+            .ToListAsync();
+    }
+
+    // Dependents without their own plan are covered by their guardian's plan.
+    private void SelectParticipant(Member selected)
+    {
+        participant = selected;
+        participantPlan = selected.MembershipPlan ??
+            (selected.UserId == currentMember?.UserId
+                ? null
+                : currentMember?.MembershipPlan);
+        memberAge = CalculateAgeOrNull(selected.DateOfBirth);
+    }
+
+    private void OnParticipantChanged(ChangeEventArgs e)
+    {
+        if (!int.TryParse(e.Value?.ToString(), out var selectedId))
+        {
+            return;
+        }
+
+        var selected = selectedId == currentMember?.UserId
+            ? currentMember
+            : dependents.FirstOrDefault(d => d.UserId == selectedId);
+
+        if (selected is null)
+        {
+            return;
+        }
+
+        SelectParticipant(selected);
+        registrationMessages.Clear();
+
+        foreach (var service in classes)
+        {
+            EvaluateEligibility(service);
+        }
     }
 
     private void EvaluateEligibility(ServiceViewModel service)
     {
         service.EligibilityReasons.Clear();
 
-        if (currentMember is null)
+        if (participant is null)
         {
             service.IsEligible = false;
             return;
         }
+
+        var who = IsDependentSelected ? $"{participant.Name}'s" : "Your";
 
         if (!service.IsAvailable)
         {
@@ -330,28 +426,30 @@
                 "This service is currently unavailable.");
         }
 
-        if (currentMember.MembershipStatus != MemberMembershipStatus.Active)
+        if (participant.MembershipStatus != MemberMembershipStatus.Active)
         {
             service.EligibilityReasons.Add(
-                "Your membership is not active.");
+                $"{who} membership is not active.");
         }
 
-        if (currentMember.MembershipPlan is null)
+        if (participantPlan is null)
         {
             service.EligibilityReasons.Add(
-                "You must select a membership plan.");
+                IsDependentSelected
+                    ? "A membership plan must be selected for the household."
+                    : "You must select a membership plan.");
         }
-        else if (currentMember.MembershipPlan.TierLevel <
+        else if (participantPlan.TierLevel <
                  service.PrerequisiteTier)
         {
             service.EligibilityReasons.Add(
-                $"Your membership tier is too low. This service requires tier {service.PrerequisiteTier}.");
+                $"{who} membership tier is too low. This service requires tier {service.PrerequisiteTier}.");
         }
 
         if (memberAge is null)
         {
             service.EligibilityReasons.Add(
-                "Your date of birth is unavailable.");
+                $"{who} date of birth is unavailable.");
         }
         else if (memberAge < service.AgeMin ||
                  memberAge > service.AgeMax)
@@ -362,9 +460,9 @@
 
         service.IsEligible =
             service.IsAvailable &&
-            currentMember.MembershipStatus == MemberMembershipStatus.Active &&
-            currentMember.MembershipPlan is not null &&
-            currentMember.MembershipPlan.TierLevel >= service.PrerequisiteTier &&
+            participant.MembershipStatus == MemberMembershipStatus.Active &&
+            participantPlan is not null &&
+            participantPlan.TierLevel >= service.PrerequisiteTier &&
             memberAge.HasValue &&
             memberAge.Value >= service.AgeMin &&
             memberAge.Value <= service.AgeMax;
@@ -400,17 +498,48 @@
             await using var transaction =
                 await context.Database.BeginTransactionAsync();
 
-            var member = await context.Members
+            // The browser's selection is never trusted: the dependent is reloaded and checked against the guardian's household.
+            var guardian = await context.Members
                 .Include(m => m.MembershipPlan)
                 .FirstOrDefaultAsync(m => m.UserId == userId);
 
-            if (member is null)
+            if (guardian is null)
             {
                 registrationMessages[sessionId] =
                     "A member account is required to register.";
 
                 return;
             }
+
+            var member = guardian;
+            var isDependent = participant is not null && participant.UserId != userId;
+
+            if (isDependent)
+            {
+                var dependentId = participant!.UserId;
+
+                member = await context.Members
+                    .Include(m => m.MembershipPlan)
+                    .FirstOrDefaultAsync(m => m.UserId == dependentId);
+
+                var isGuardianOfDependent =
+                    member?.LinkedHouseholdId is int householdId &&
+                    await context.Households.AnyAsync(h =>
+                        h.HouseholdId == householdId &&
+                        h.PrimaryGuardianId == userId);
+
+                if (member is null || !isGuardianOfDependent)
+                {
+                    registrationMessages[sessionId] =
+                        "You can only register dependents in your own household.";
+
+                    return;
+                }
+            }
+
+            var who = isDependent ? member.Name : "You";
+            var plan = member.MembershipPlan ??
+                (isDependent ? guardian.MembershipPlan : null);
 
             var session = await context.ProgramSessions
                 .FirstOrDefaultAsync(s => s.SessionId == sessionId);
@@ -446,12 +575,14 @@
             if (member.MembershipStatus != MemberMembershipStatus.Active)
             {
                 registrationMessages[sessionId] =
-                    "Your membership must be active to register.";
+                    isDependent
+                        ? $"{who}'s membership must be active to register."
+                        : "Your membership must be active to register.";
 
                 return;
             }
 
-            if (member.MembershipPlan is null)
+            if (plan is null)
             {
                 registrationMessages[sessionId] =
                     "Please select a membership plan before registering.";
@@ -459,20 +590,32 @@
                 return;
             }
 
+            if (!AgeHelper.HasDateOfBirth(member.DateOfBirth))
+            {
+                registrationMessages[sessionId] =
+                    isDependent
+                        ? $"Please set {who}'s date of birth in My Household before registering."
+                        : "Your date of birth is unavailable.";
+
+                return;
+            }
+
             var age = CalculateAge(member.DateOfBirth);
 
             if (!service.FilterByEligibility(
-                age, member.MembershipPlan.TierLevel))
+                age, plan.TierLevel))
             {
                 registrationMessages[sessionId] =
-                    "You do not meet the age, membership tier, or service availability requirements.";
+                    isDependent
+                        ? $"{who} does not meet the age, membership tier, or service availability requirements."
+                        : "You do not meet the age, membership tier, or service availability requirements.";
 
                 return;
             }
 
             var existingReservation = await context.Reservations
                 .AnyAsync(r =>
-                    r.MemberId == userId &&
+                    r.MemberId == member.UserId &&
                     r.ProgramSessionId == sessionId &&
                     (r.Status == ReservationStatus.Confirmed ||
                      r.Status == ReservationStatus.Waitlisted));
@@ -480,7 +623,9 @@
             if (existingReservation)
             {
                 registrationMessages[sessionId] =
-                    "You are already registered for this session.";
+                    isDependent
+                        ? $"{who} is already registered for this session."
+                        : "You are already registered for this session.";
 
                 return;
             }
@@ -493,9 +638,10 @@
                 return;
             }
 
+            // The reservation and the session's ReservedCount are saved in one transaction so they can't drift apart.
             var reservation = new Reservation
             {
-                MemberId = userId,
+                MemberId = member.UserId,
                 ProgramSessionId = sessionId,
                 ReservationDate = DateTime.UtcNow,
                 Status = ReservationStatus.Confirmed
@@ -519,8 +665,9 @@
                     Math.Max(0, localSession.AvailableSpots - 1);
             }
 
-            registrationMessages[sessionId] =
-                "Successfully registered! You can view your reservation under My Reservations.";
+            registrationMessages[sessionId] = isDependent
+                ? $"Successfully registered {who}! You can view the reservation under My Reservations."
+                : "Successfully registered! You can view your reservation under My Reservations.";
         }
         catch (Exception)
         {

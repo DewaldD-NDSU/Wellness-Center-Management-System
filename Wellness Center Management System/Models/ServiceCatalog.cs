@@ -23,12 +23,14 @@ namespace Wellness_Center_Management_System.Models
         [Range(typeof(decimal), "0", "1000000")]
         public decimal Price { get; set; }
 
+        // Inclusive age range.
         [Range(0, 120)]
         public int AgeMin { get; set; }
 
         [Range(0, 120)]
         public int AgeMax { get; set; }
 
+        // Minimum MembershipPlan.TierLevel needed; 0 means any member.
         [Range(0, int.MaxValue)]
         public int PrerequisiteTier { get; set; }
 
@@ -50,6 +52,7 @@ namespace Wellness_Center_Management_System.Models
             PrerequisiteTier = prerequisiteTier;
         }
 
+        // Single source of truth for whether someone may register; the pages use it on the server before booking.
         public bool FilterByEligibility(int age, int memberTier) =>
             IsAvailable &&
             age >= AgeMin &&

@@ -5,6 +5,7 @@
 @using Wellness_Center_Management_System.Data
 @using System.Security.Claims
 @using Microsoft.AspNetCore.Components.Authorization
+@using Wellness_Center_Management_System.Services
 
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject IDbContextFactory<WellnessCenterContext> DbFactory
@@ -35,6 +36,30 @@
             <p><strong>Email:</strong> @customer.Email</p>
             <p><strong>Phone:</strong> @(customer.Phone ?? "Not provided")</p>
             <p><strong>Account Type:</strong> @customer.UserType</p>
+        </div>
+
+        <div class="profile-card mt-3">
+            <h3>Deactivate Account</h3>
+            <p>Deactivating your account logs you out and prevents you from signing in again.</p>
+
+            @if (!confirmingDeactivation)
+            {
+                <button type="button" class="btn btn-outline-danger" @onclick="() => confirmingDeactivation = true">
+                    Deactivate Account
+                </button>
+            }
+            else
+            {
+                <div class="alert alert-danger" role="alert">
+                    <p class="mb-2"><strong>Are you sure you want to deactivate your account?</strong></p>
+                    @* A real form post (not a click handler) so the server can clear the login cookie. *@
+                    <form method="post" action="/deactivate-account" class="d-flex gap-2">
+                        <AntiforgeryToken />
+                        <button type="submit" class="btn btn-danger">Yes, deactivate my account</button>
+                        <button type="button" class="btn btn-secondary" @onclick="() => confirmingDeactivation = false">Cancel</button>
+                    </form>
+                </div>
+            }
         </div>
 
         @if (member is not null)
@@ -96,6 +121,44 @@
                     </a>
                 }
             </div>
+
+            @if (canManageHousehold)
+            {
+                <div class="profile-card mt-3">
+                    <h3>My Household</h3>
+
+                    @if (dependents.Count == 0)
+                    {
+                        <p>You have not added any dependents yet.</p>
+                    }
+                    else
+                    {
+                        <ul class="list-unstyled">
+                            @foreach (var dependent in dependents)
+                            {
+                                <li class="mb-2">
+                                    <strong>@dependent.Name</strong>
+                                    &mdash;
+                                    @(AgeHelper.HasDateOfBirth(dependent.DateOfBirth)
+                                        ? $"age {AgeHelper.CalculateAge(dependent.DateOfBirth)}"
+                                        : "age not set"),
+                                    @dependent.MembershipStatus
+                                    <a href="/classes?dependent=@dependent.UserId" class="btn btn-sm btn-outline-primary ms-2">
+                                        Register for programs
+                                    </a>
+                                </li>
+                            }
+                        </ul>
+                    }
+
+                    <a href="/my-household?add=true" class="btn btn-primary">Add Dependent</a>
+
+                    @if (dependents.Count > 0)
+                    {
+                        <a href="/my-household" class="btn btn-outline-primary ms-2">Manage Household</a>
+                    }
+                </div>
+            }
         }
     }
 
@@ -135,6 +198,34 @@
     private User? customer;
     private Member? member;
     private bool isLoading = true;
+    private bool confirmingDeactivation;
+    private bool canManageHousehold;
+    private List<Member> dependents = new();
+
+    private async Task LoadHouseholdAsync(WellnessCenterContext context, Member guardian)
+    {
+        // Members with no household can start one by adding a dependent.
+        if (guardian.LinkedHouseholdId is not int householdId)
+        {
+            canManageHousehold = true;
+            return;
+        }
+
+        var isPrimaryGuardian = await context.Households
+            .AnyAsync(h => h.HouseholdId == householdId && h.PrimaryGuardianId == guardian.UserId);
+
+        if (!isPrimaryGuardian)
+        {
+            return;
+        }
+
+        canManageHousehold = true;
+        dependents = await context.Members
+            .AsNoTracking()
+            .Where(m => m.LinkedHouseholdId == householdId && m.UserId != guardian.UserId)
+            .OrderBy(m => m.Name)
+            .ToListAsync();
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -165,6 +256,11 @@
                     .AsNoTracking()
                     .Include(m => m.MembershipPlan)
                     .FirstOrDefaultAsync(m => m.UserId == userId);
+
+                if (member is not null)
+                {
+                    await LoadHouseholdAsync(context, member);
+                }
             }
         }
         finally

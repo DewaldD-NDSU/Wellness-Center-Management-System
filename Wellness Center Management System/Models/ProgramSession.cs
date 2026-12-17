@@ -27,10 +27,12 @@ namespace Wellness_Center_Management_System.Models
         [Range(1, 1000)]
         public int MaxCapacity { get; set; }
 
+        // Stored count used for capacity checks; the registration page increments it when it creates a reservation.
         [Range(0, 1000)]
         public int ReservedCount { get; set; }
 
-        Dictionary<int, User> Roster;
+        // In-memory only: a private field, so EF does not persist it.
+        Dictionary<int, User> Roster = new Dictionary<int, User>();
 
         //Constructor to initialize a new program session with required properties.
         public void CreateSession(DateTime startTime, DateTime endTime, string roomLocation, int maxCapacity)

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
+using System.Security.Claims;
 using Wellness_Center_Management_System.Components;
 using Wellness_Center_Management_System.Data;
 using Wellness_Center_Management_System.Models;
@@ -13,10 +14,12 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
-// Add DbContext
+// A factory (not a scoped DbContext) because Blazor Server components live for the whole circuit;
+// each operation creates and disposes its own short-lived context.
 builder.Services.AddDbContextFactory<WellnessCenterContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
+// Cookie auth. The claims stored in the cookie are built in AuthHelper.CreatePrincipal.
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
     {
@@ -39,7 +42,8 @@ var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
 {
-    //Ensures new migrations are recognized by the database's SeedData
+    // Apply pending migrations first so the schema matches the model before seeding or serving requests.
+    // Seeding only runs against an empty database (see SeedData.Initialize).
     var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<WellnessCenterContext>>();
     using var db = factory.CreateDbContext();
     db.Database.Migrate();
@@ -66,6 +70,8 @@ app.UseAntiforgery();
 
 app.MapStaticAssets();
 
+// Sign-out and deactivation are plain HTTP endpoints because the auth cookie can only be cleared on an
+// HTTP response, which an interactive Blazor circuit can't produce. Antiforgery is validated by hand.
 app.MapPost("/logout", async (HttpContext httpContext, IAntiforgery antiforgery) =>
 {
     try
@@ -80,6 +86,45 @@ app.MapPost("/logout", async (HttpContext httpContext, IAntiforgery antiforgery)
     await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
     return Results.Redirect("/");
 });
+
+app.MapPost("/deactivate-account", async (HttpContext httpContext, IAntiforgery antiforgery,
+    IDbContextFactory<WellnessCenterContext> dbFactory) =>
+{
+    try
+    {
+        await antiforgery.ValidateRequestAsync(httpContext);
+    }
+    catch (AntiforgeryValidationException)
+    {
+        return Results.BadRequest();
+    }
+
+    if (!int.TryParse(httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+    {
+        return Results.Unauthorized();
+    }
+
+    // Deactivation is a soft delete: the row and its history stay, and Login.razor refuses inactive accounts.
+    // The user is always taken from the cookie, never from the request, so nobody can deactivate someone else.
+    await using var db = await dbFactory.CreateDbContextAsync();
+    var account = await db.Users.FirstOrDefaultAsync(u => u.UserId == userId);
+    switch (account)
+    {
+        case Member member:
+            member.MembershipStatus = MemberMembershipStatus.Inactive;
+            break;
+        case HouseholdAccount household:
+            household.DeactivateHousehold();
+            break;
+        default:
+            // Staff and plain users are deactivated by an administrator instead.
+            return Results.Forbid();
+    }
+    await db.SaveChangesAsync();
+
+    await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+    return Results.Redirect("/");
+}).RequireAuthorization();
 
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();

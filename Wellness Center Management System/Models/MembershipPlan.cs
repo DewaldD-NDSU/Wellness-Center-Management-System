@@ -15,6 +15,7 @@ namespace Wellness_Center_Management_System.Models
         [StringLength(500)]
         public string? Description { get; set; }
 
+        // Higher tiers unlock more services; compared against ServiceCatalog.PrerequisiteTier.
         [Range(1, int.MaxValue)]
         public int TierLevel { get; set; }
 

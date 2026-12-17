@@ -33,13 +33,15 @@ namespace Wellness_Center_Management_System.Data
             modelBuilder.Entity<MembershipPlan>().Property(p => p.Price).HasPrecision(18, 2);
             modelBuilder.Entity<ServiceCatalog>().Property(s => s.Price).HasPrecision(18, 2);
 
+            // Deleting a plan clears it from its members instead of blocking the delete.
             modelBuilder.Entity<Member>()
                 .HasOne(m => m.MembershipPlan)
                 .WithMany()
                 .HasForeignKey(m => m.MembershipPlanId)
                 .OnDelete(DeleteBehavior.SetNull);
 
-            // Configure TPH (Table-Per-Hierarchy) inheritance
+            // Configure TPH (Table-Per-Hierarchy) inheritance: Member, Staff and HouseholdAccount share the Users table.
+            // The discriminator is mapped onto User.UserType, so that column also drives the role claim at login.
             modelBuilder.Entity<User>()
                 .HasIndex(u => u.Email)
                 .IsUnique();
