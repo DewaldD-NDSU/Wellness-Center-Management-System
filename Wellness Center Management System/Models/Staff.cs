@@ -15,6 +15,17 @@ namespace Wellness_Center_Management_System.Models
         [Required]
         public StaffStatus Status { get; set; } = StaffStatus.Active;
 
+        // Shown on the trainer pages. Specialties is a comma-separated list.
+        [StringLength(500)]
+        public string? Bio { get; set; }
+
+        [StringLength(200)]
+        public string? Specialties { get; set; }
+
+        // Personal trainers can be booked for appointments; matches the same "Trainer" check Home.razor uses.
+        [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+        public bool IsTrainer => Role.Contains("Trainer", StringComparison.OrdinalIgnoreCase);
+
         public void UpdateCertification(string certification) => Certification = certification;
 
 

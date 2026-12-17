@@ -1,0 +1,262 @@
+@page "/trainers/{TrainerId:int}"
+@attribute [Authorize]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>@(trainer?.Name ?? "Trainer")</PageTitle>
+
+<p><a href="trainers">&larr; All trainers</a></p>
+
+@if (isLoading)
+{
+	<p>Loading trainer...</p>
+}
+else if (trainer is null)
+{
+	<h1>Trainer not found</h1>
+	<p>That trainer does not exist or is not taking appointments.</p>
+}
+else
+{
+	<h1>@trainer.Name</h1>
+	<p class="text-muted">@trainer.Role</p>
+
+	@if (!string.IsNullOrWhiteSpace(trainer.Certification))
+	{
+		<p class="mb-1"><strong>Certification:</strong> @trainer.Certification</p>
+	}
+
+	@if (!string.IsNullOrWhiteSpace(trainer.Specialties))
+	{
+		<p class="mb-1"><strong>Specialties:</strong> @trainer.Specialties</p>
+	}
+
+	@if (!string.IsNullOrWhiteSpace(trainer.Bio))
+	{
+		<p>@trainer.Bio</p>
+	}
+
+	@if (!string.IsNullOrEmpty(message))
+	{
+		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")" role="status">
+			@message
+			@if (!messageIsError)
+			{
+				<a href="my-appointments" class="alert-link ms-2">View my appointments</a>
+			}
+		</div>
+	}
+
+	@if (!isMember)
+	{
+		<div class="alert alert-info">Only members can book appointments. Staff can manage availability from the Trainer Schedule page.</div>
+	}
+	else
+	{
+		<div class="profile-card mb-4">
+			<h3>Book an appointment</h3>
+
+			<div class="row g-3 mb-3">
+				<div class="col-sm-6 col-md-4">
+					<label for="session-type" class="form-label">Session type</label>
+					<select id="session-type" class="form-select" @bind="sessionType">
+						@foreach (var type in TrainerSessionTypes.All)
+						{
+							<option value="@type">@type</option>
+						}
+					</select>
+				</div>
+
+				<div class="col-sm-6 col-md-4">
+					<label for="duration" class="form-label">Length</label>
+					<select id="duration" class="form-select" value="@duration" @onchange="OnDurationChanged">
+						@foreach (var minutes in TrainerSessionTypes.Durations)
+						{
+							<option value="@minutes">@minutes minutes</option>
+						}
+					</select>
+				</div>
+			</div>
+
+			@if (slots.Count == 0)
+			{
+				<p>No openings of this length in the next two weeks.</p>
+			}
+			else
+			{
+				<p>Pick a time:</p>
+
+				@foreach (var day in slots.GroupBy(s => s.Date))
+				{
+					<div class="mb-2">
+						<strong>@day.Key.ToString("dddd, MMMM d")</strong>
+						<div class="d-flex flex-wrap gap-2 mt-1">
+							@foreach (var slot in day)
+							{
+								<button type="button"
+										class="btn btn-sm @(selectedSlot == slot ? "btn-primary" : "btn-outline-primary")"
+										@onclick="() => selectedSlot = slot">
+									@slot.ToString("h:mm tt")
+								</button>
+							}
+						</div>
+					</div>
+				}
+			}
+
+			@if (selectedSlot is DateTime chosen)
+			{
+				<div class="alert alert-secondary mt-3 mb-0">
+					<p class="mb-2">
+						<strong>@sessionType</strong> with @trainer.Name on
+						@chosen.ToString("dddd, MMMM d") from @chosen.ToString("h:mm tt") to @chosen.AddMinutes(duration).ToString("h:mm tt").
+					</p>
+					<button type="button" class="btn btn-success" disabled="@isBooking" @onclick="BookAsync">
+						@(isBooking ? "Booking..." : "Confirm booking")
+					</button>
+					<button type="button" class="btn btn-secondary ms-2" @onclick="() => selectedSlot = null">Clear</button>
+				</div>
+			}
+		</div>
+	}
+
+	<h3>Upcoming availability</h3>
+	@if (windows.Count == 0)
+	{
+		<p>This trainer has not posted any upcoming availability.</p>
+	}
+	else
+	{
+		<ul>
+			@foreach (var window in windows)
+			{
+				<li>@window.StartTime.ToString("dddd, MMM d"), @window.StartTime.ToString("h:mm tt") &ndash; @window.EndTime.ToString("h:mm tt")</li>
+			}
+		</ul>
+		<p class="text-muted">Times already booked are removed from the open slots above.</p>
+	}
+}
+
+@code {
+	[Parameter]
+	public int TrainerId { get; set; }
+
+	private Staff? trainer;
+	private List<TrainerAvailability> windows = new();
+	private List<DateTime> slots = new();
+	private bool isLoading = true;
+	private bool isMember;
+	private int userId;
+
+	private string sessionType = TrainerSessionTypes.All[0];
+	private int duration = 60;
+	private DateTime? selectedSlot;
+	private bool isBooking;
+	private string? message;
+	private bool messageIsError;
+
+	protected override async Task OnParametersSetAsync()
+	{
+		isLoading = true;
+		try
+		{
+			var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+			int.TryParse(authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out userId);
+			isMember = authState.User.IsInRole("Member");
+
+			await using var db = await DbFactory.CreateDbContextAsync();
+			trainer = await db.Staff.AsNoTracking()
+				.FirstOrDefaultAsync(s => s.UserId == TrainerId && s.Status == StaffStatus.Active && s.Role.Contains("Trainer"));
+
+			if (trainer is not null)
+			{
+				await LoadAvailabilityAsync(db);
+			}
+		}
+		finally
+		{
+			isLoading = false;
+		}
+	}
+
+	private async Task LoadAvailabilityAsync(WellnessCenterContext db)
+	{
+		var now = DateTime.Now;
+		windows = await db.TrainerAvailabilities.AsNoTracking()
+			.Where(a => a.TrainerId == TrainerId && a.EndTime > now)
+			.OrderBy(a => a.StartTime)
+			.ToListAsync();
+
+		slots = await TrainerBookingService.GetOpenSlotsAsync(db, TrainerId, duration);
+		if (selectedSlot is DateTime chosen && !slots.Contains(chosen))
+		{
+			selectedSlot = null;
+		}
+	}
+
+	private async Task OnDurationChanged(ChangeEventArgs args)
+	{
+		if (int.TryParse(args.Value?.ToString(), out var minutes))
+		{
+			duration = minutes;
+			await using var db = await DbFactory.CreateDbContextAsync();
+			await LoadAvailabilityAsync(db);
+		}
+	}
+
+	private async Task BookAsync()
+	{
+		if (isBooking || selectedSlot is not DateTime start)
+		{
+			return;
+		}
+
+		isBooking = true;
+		message = null;
+
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var result = await TrainerBookingService.BookAsync(db, userId, TrainerId, start, duration, sessionType);
+
+			messageIsError = result.Outcome != BookingOutcome.Booked;
+			message = result.Outcome switch
+			{
+				BookingOutcome.Booked =>
+					$"Booked! {sessionType} with {trainer!.Name} on {start:dddd, MMMM d} at {start:h:mm tt}.",
+				BookingOutcome.TrainerBusy or BookingOutcome.OutsideAvailability =>
+					"That time was just taken or is no longer available. Please pick another.",
+				BookingOutcome.MemberBusy =>
+					"You already have an appointment that overlaps this time.",
+				BookingOutcome.MemberInactive =>
+					"Your membership must be active to book an appointment.",
+				BookingOutcome.InPast =>
+					"That time has already passed.",
+				BookingOutcome.TrainerUnavailable =>
+					"This trainer is not taking appointments right now.",
+				BookingOutcome.NotAMember =>
+					"Only members can book appointments.",
+				_ => "That booking could not be made. Please check your choices and try again."
+			};
+
+			selectedSlot = null;
+			await LoadAvailabilityAsync(db);
+		}
+		catch (Exception)
+		{
+			messageIsError = true;
+			message = "There was a problem booking this appointment. Please try again.";
+		}
+		finally
+		{
+			isBooking = false;
+		}
+	}
+}

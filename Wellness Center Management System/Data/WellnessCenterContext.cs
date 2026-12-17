@@ -25,6 +25,8 @@ namespace Wellness_Center_Management_System.Data
         public DbSet<MembershipPlan> MembershipPlans { get; set; }
         public DbSet<ServiceCatalog> ServiceCatalogs { get; set; }
         public DbSet<ProgramSession> ProgramSessions { get; set; }
+        public DbSet<TrainerAppointment> TrainerAppointments { get; set; }
+        public DbSet<TrainerAvailability> TrainerAvailabilities { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -32,6 +34,11 @@ namespace Wellness_Center_Management_System.Data
 
             modelBuilder.Entity<MembershipPlan>().Property(p => p.Price).HasPrecision(18, 2);
             modelBuilder.Entity<ServiceCatalog>().Property(s => s.Price).HasPrecision(18, 2);
+
+            // Lookups by trainer and time drive slot generation and conflict checks.
+            modelBuilder.Entity<TrainerAppointment>().HasIndex(a => new { a.TrainerId, a.DateTime });
+            modelBuilder.Entity<TrainerAppointment>().HasIndex(a => new { a.MemberId, a.DateTime });
+            modelBuilder.Entity<TrainerAvailability>().HasIndex(a => new { a.TrainerId, a.StartTime });
 
             // Deleting a plan clears it from its members instead of blocking the delete.
             modelBuilder.Entity<Member>()

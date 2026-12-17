@@ -850,6 +850,114 @@ namespace Wellness_Center_Management_System.Data
             EnsureDatesOfBirth(context);
             EnsureYouthPrograms(context);
             EnsureYouthConsentsAndRegistrations(context);
+            EnsureTrainers(context);
+        }
+
+        // Gives the trainers profile details, a second trainer to choose from, upcoming availability and one sample booking.
+        // Each part only fills what is missing, so edits made in the app are never overwritten.
+        private static void EnsureTrainers(WellnessCenterContext context)
+        {
+            if (!context.Staff.Any(s => s.Email == "riley.chen@example.com"))
+            {
+                var riley = new Staff
+                {
+                    Name = "Riley Chen",
+                    Email = "riley.chen@example.com",
+                    Phone = "701-555-0206",
+                    AccessCardId = "SEED-STAFF-006",
+                    CreatedAt = DateTime.UtcNow,
+                    UserType = "Staff",
+                    Certification = "Certified Strength and Conditioning Specialist",
+                    Role = "Strength Trainer",
+                    Status = StaffStatus.Active
+                };
+                riley.PasswordHash = new PasswordHasher<User>().HashPassword(riley, SeedPassword);
+                context.Staff.Add(riley);
+                context.SaveChanges();
+            }
+
+            var profiles = new Dictionary<string, (string Bio, string Specialties)>
+            {
+                ["jamie.rivera@example.com"] = (
+                    "Jamie helps members build sustainable routines, whether you are new to exercise or getting back into it.",
+                    "General fitness, Weight loss, Mobility"),
+                ["riley.chen@example.com"] = (
+                    "Riley coaches strength and conditioning with a focus on safe technique and steady progress.",
+                    "Strength training, Sports conditioning, Fitness assessments")
+            };
+
+            foreach (var (email, profile) in profiles)
+            {
+                var trainer = context.Staff.FirstOrDefault(s => s.Email == email);
+                if (trainer is null)
+                {
+                    continue;
+                }
+
+                trainer.Bio ??= profile.Bio;
+                trainer.Specialties ??= profile.Specialties;
+            }
+
+            context.SaveChanges();
+
+            // Windows are only added for a trainer who has never had any, so removing them later sticks.
+            var hours = new Dictionary<string, (int Start, int End)[]>
+            {
+                ["jamie.rivera@example.com"] = new[] { (9, 12), (14, 18) },
+                ["riley.chen@example.com"] = new[] { (7, 11), (16, 19) }
+            };
+
+            foreach (var (email, windows) in hours)
+            {
+                var trainerId = context.Staff.Where(s => s.Email == email).Select(s => (int?)s.UserId).FirstOrDefault();
+                if (trainerId is not int id || context.TrainerAvailabilities.Any(a => a.TrainerId == id))
+                {
+                    continue;
+                }
+
+                for (var day = 1; day <= 14; day++)
+                {
+                    var date = DateTime.Today.AddDays(day);
+                    if (date.DayOfWeek is DayOfWeek.Sunday)
+                    {
+                        continue;
+                    }
+
+                    foreach (var (startHour, endHour) in windows)
+                    {
+                        context.TrainerAvailabilities.Add(new TrainerAvailability
+                        {
+                            TrainerId = id,
+                            StartTime = date.AddHours(startHour),
+                            EndTime = date.AddHours(endHour)
+                        });
+                    }
+                }
+            }
+
+            context.SaveChanges();
+
+            // One example booking, only on a database that has never had any appointments.
+            if (!context.TrainerAppointments.Any())
+            {
+                var trainerId = context.Staff.Where(s => s.Email == "jamie.rivera@example.com").Select(s => (int?)s.UserId).FirstOrDefault();
+                var memberId = context.Members.Where(m => m.Email == "dakota.miller@example.com").Select(m => (int?)m.UserId).FirstOrDefault();
+                var start = DateTime.Today.AddDays(1).AddHours(10);
+                if (trainerId is int trainer && memberId is int member
+                    && context.TrainerAvailabilities.Any(a => a.TrainerId == trainer && a.StartTime <= start && a.EndTime >= start.AddHours(1)))
+                {
+                    context.TrainerAppointments.Add(new TrainerAppointment
+                    {
+                        MemberId = member,
+                        TrainerId = trainer,
+                        DateTime = start,
+                        DurationMinutes = 60,
+                        SessionType = "Personal Training",
+                        Status = TrainerAppointmentStatus.Scheduled
+                    });
+                    context.SaveChanges();
+                }
+            }
         }
 
         // Ages are relative to today so the seeded people keep the same age however long the database lives.

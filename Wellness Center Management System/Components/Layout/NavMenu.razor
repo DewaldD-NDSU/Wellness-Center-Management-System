@@ -27,13 +27,6 @@
         </div>
 
         <div class="nav-item px-3">
-            <NavLink class="nav-link" href="reservations">
-                <span class="bi bi-journal-check" aria-hidden="true"></span>
-                Reservations
-            </NavLink>
-        </div>
-
-        <div class="nav-item px-3">
             <NavLink class="nav-link" href="my-reservations">
                 <span class="bi bi-calendar-check" aria-hidden="true"></span>
                 My Reservations
@@ -46,6 +39,24 @@
                 Trainers
             </NavLink>
         </div>
+
+        <AuthorizeView Roles="Member">
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="my-appointments">
+                    <span class="bi bi-calendar-check" aria-hidden="true"></span>
+                    My Appointments
+                </NavLink>
+            </div>
+        </AuthorizeView>
+
+        <AuthorizeView Roles="Staff">
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="trainer-schedule">
+                    <span class="bi bi-calendar-plus" aria-hidden="true"></span>
+                    Trainer Schedule
+                </NavLink>
+            </div>
+        </AuthorizeView>
 
         <div class="nav-item px-3">
             <NavLink class="nav-link" href="staff-schedule">

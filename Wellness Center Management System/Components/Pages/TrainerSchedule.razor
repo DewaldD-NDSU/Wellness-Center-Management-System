@@ -1,0 +1,361 @@
+@page "/trainer-schedule"
+@attribute [Authorize(Roles = "Staff")]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Trainer Schedule</PageTitle>
+
+<h1>Trainer Schedule</h1>
+
+@if (isLoading)
+{
+	<p>Loading...</p>
+}
+else if (trainerOptions.Count == 0)
+{
+	<p>Only trainers and administrators can manage trainer schedules.</p>
+}
+else
+{
+	@if (isAdmin)
+	{
+		<div class="mb-3" style="max-width: 320px;">
+			<label for="trainer" class="form-label">Trainer</label>
+			<select id="trainer" class="form-select" value="@trainerId" @onchange="OnTrainerChanged">
+				@foreach (var option in trainerOptions)
+				{
+					<option value="@option.UserId">@option.Name</option>
+				}
+			</select>
+		</div>
+	}
+	else
+	{
+		<p>Set when you can be booked, and manage your upcoming appointments.</p>
+	}
+
+	@if (!string.IsNullOrEmpty(message))
+	{
+		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")" role="status">@message</div>
+	}
+
+	<div class="profile-card mb-4">
+		<h3>Trainer information</h3>
+		<p class="text-muted">Shown to members on the Trainers page.</p>
+
+		<div class="mb-3" style="max-width: 600px;">
+			<label for="specialties" class="form-label">Specialties (comma-separated)</label>
+			<input id="specialties" class="form-control" maxlength="200" @bind="specialties" />
+		</div>
+		<div class="mb-3" style="max-width: 600px;">
+			<label for="bio" class="form-label">Bio</label>
+			<textarea id="bio" class="form-control" rows="3" maxlength="500" @bind="bio"></textarea>
+		</div>
+		<button type="button" class="btn btn-primary" @onclick="SaveInfoAsync">Save information</button>
+	</div>
+
+	<div class="profile-card mb-4">
+		<h3>Add availability</h3>
+		<p class="text-muted">Members can book any open time inside these windows (up to 12 hours, within a single day).</p>
+
+		<div class="d-flex flex-wrap gap-3 align-items-end">
+			<div>
+				<label for="avail-date" class="form-label">Date</label>
+				<input id="avail-date" type="date" class="form-control" @bind="newDate" min="@DateTime.Today.ToString("yyyy-MM-dd")" />
+			</div>
+			<div>
+				<label for="avail-start" class="form-label">From</label>
+				<input id="avail-start" type="time" class="form-control" @bind="newStart" />
+			</div>
+			<div>
+				<label for="avail-end" class="form-label">To</label>
+				<input id="avail-end" type="time" class="form-control" @bind="newEnd" />
+			</div>
+			<button type="button" class="btn btn-primary" @onclick="AddAvailabilityAsync">Add window</button>
+		</div>
+	</div>
+
+	<h3>Upcoming availability</h3>
+	@if (windows.Count == 0)
+	{
+		<p>No upcoming availability. Members can't book until you add some.</p>
+	}
+	else
+	{
+		<table class="table">
+			<thead>
+				<tr><th>Date</th><th>Time</th><th></th></tr>
+			</thead>
+			<tbody>
+				@foreach (var window in windows)
+				{
+					<tr>
+						<td>@window.StartTime.ToString("dddd, MMM d, yyyy")</td>
+						<td>@window.StartTime.ToString("h:mm tt") &ndash; @window.EndTime.ToString("h:mm tt")</td>
+						<td class="text-end">
+							<button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => RemoveAvailabilityAsync(window.AvailabilityId)">Remove</button>
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	}
+
+	<h3 class="mt-4">Upcoming appointments</h3>
+	@if (Upcoming.Count == 0)
+	{
+		<p>No upcoming appointments.</p>
+	}
+	else
+	{
+		<table class="table">
+			<thead>
+				<tr><th>When</th><th>Member</th><th>Session</th><th></th></tr>
+			</thead>
+			<tbody>
+				@foreach (var appointment in Upcoming)
+				{
+					<tr>
+						<td>
+							@appointment.Start.ToString("ddd, MMM d, h:mm tt")
+							(@appointment.DurationMinutes min)
+						</td>
+						<td>@appointment.MemberName</td>
+						<td>@appointment.SessionType</td>
+						<td class="text-end">
+							@if (appointment.Start <= DateTime.Now)
+							{
+								<button type="button" class="btn btn-success btn-sm" @onclick="() => CompleteAsync(appointment.AppointmentId)">Mark completed</button>
+							}
+							else
+							{
+								<button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => CancelAsync(appointment.AppointmentId)">Cancel</button>
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	}
+
+	@if (Past.Count > 0)
+	{
+		<h3 class="mt-4">Recent history</h3>
+		<table class="table">
+			<thead>
+				<tr><th>When</th><th>Member</th><th>Session</th><th>Status</th></tr>
+			</thead>
+			<tbody>
+				@foreach (var appointment in Past)
+				{
+					<tr>
+						<td>@appointment.Start.ToString("ddd, MMM d, h:mm tt")</td>
+						<td>@appointment.MemberName</td>
+						<td>@appointment.SessionType</td>
+						<td>@appointment.Status</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	}
+}
+
+@code {
+	private sealed record AppointmentRow(
+		int AppointmentId, string MemberName, string SessionType,
+		DateTime Start, int DurationMinutes, TrainerAppointmentStatus Status);
+
+	private List<Staff> trainerOptions = new();
+	private List<TrainerAvailability> windows = new();
+	private List<AppointmentRow> appointments = new();
+
+	private bool isLoading = true;
+	private bool isAdmin;
+	private int userId;
+	private int trainerId;
+
+	private string? bio;
+	private string? specialties;
+
+	private DateTime newDate = DateTime.Today.AddDays(1);
+	private TimeOnly newStart = new(9, 0);
+	private TimeOnly newEnd = new(12, 0);
+
+	private string? message;
+	private bool messageIsError;
+
+	// Still-scheduled appointments stay in the first list (even once started) so they can be marked completed.
+	private List<AppointmentRow> Upcoming =>
+		appointments.Where(a => a.Status == TrainerAppointmentStatus.Scheduled).OrderBy(a => a.Start).ToList();
+
+	private List<AppointmentRow> Past =>
+		appointments.Where(a => a.Status != TrainerAppointmentStatus.Scheduled).OrderByDescending(a => a.Start).Take(20).ToList();
+
+	protected override async Task OnInitializedAsync()
+	{
+		try
+		{
+			var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+			if (!int.TryParse(authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out userId))
+			{
+				return;
+			}
+
+			await using var db = await DbFactory.CreateDbContextAsync();
+			isAdmin = await TrainerBookingService.IsAdminAsync(db, userId);
+
+			// Administrators can pick any trainer; a trainer only ever sees themselves.
+			trainerOptions = await db.Staff.AsNoTracking()
+				.Where(s => s.Role.Contains("Trainer") && (isAdmin || s.UserId == userId))
+				.OrderBy(s => s.Name)
+				.ToListAsync();
+
+			if (trainerOptions.Count > 0)
+			{
+				trainerId = trainerOptions.Any(t => t.UserId == userId) ? userId : trainerOptions[0].UserId;
+				await LoadAsync(db);
+			}
+		}
+		finally
+		{
+			isLoading = false;
+		}
+	}
+
+	private async Task LoadAsync(WellnessCenterContext db)
+	{
+		var trainer = trainerOptions.First(t => t.UserId == trainerId);
+		bio = trainer.Bio;
+		specialties = trainer.Specialties;
+
+		var now = DateTime.Now;
+		windows = await db.TrainerAvailabilities.AsNoTracking()
+			.Where(a => a.TrainerId == trainerId && a.EndTime > now)
+			.OrderBy(a => a.StartTime)
+			.ToListAsync();
+
+		appointments = await (
+			from a in db.TrainerAppointments.AsNoTracking()
+			join m in db.Members.AsNoTracking() on a.MemberId equals m.UserId
+			where a.TrainerId == trainerId
+			select new AppointmentRow(a.AppointmentId, m.Name, a.SessionType, a.DateTime, a.DurationMinutes, a.Status)
+		).ToListAsync();
+	}
+
+	private async Task ReloadAsync()
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		trainerOptions = await db.Staff.AsNoTracking()
+			.Where(s => s.Role.Contains("Trainer") && (isAdmin || s.UserId == userId))
+			.OrderBy(s => s.Name)
+			.ToListAsync();
+		await LoadAsync(db);
+	}
+
+	private async Task OnTrainerChanged(ChangeEventArgs args)
+	{
+		if (int.TryParse(args.Value?.ToString(), out var id) && trainerOptions.Any(t => t.UserId == id))
+		{
+			trainerId = id;
+			message = null;
+			await ReloadAsync();
+		}
+	}
+
+	private void SetMessage(string text, bool isError)
+	{
+		message = text;
+		messageIsError = isError;
+	}
+
+	private async Task SaveInfoAsync()
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		var saved = await TrainerBookingService.UpdateTrainerInfoAsync(db, userId, trainerId, bio, specialties);
+		SetMessage(saved ? "Trainer information saved." : "You can't edit this trainer's information.", !saved);
+		if (saved)
+		{
+			await ReloadAsync();
+		}
+	}
+
+	private async Task AddAvailabilityAsync()
+	{
+		var start = newDate.Date + newStart.ToTimeSpan();
+		var end = newDate.Date + newEnd.ToTimeSpan();
+
+		await using var db = await DbFactory.CreateDbContextAsync();
+		var outcome = await TrainerBookingService.AddAvailabilityAsync(db, userId, trainerId, start, end);
+
+		SetMessage(outcome switch
+		{
+			AvailabilityOutcome.Saved => "Availability added.",
+			AvailabilityOutcome.InvalidRange => "The end time must be after the start time, on the same day, and no more than 12 hours later.",
+			AvailabilityOutcome.InPast => "That window has already ended.",
+			AvailabilityOutcome.Overlaps => "That overlaps a window you already have. Remove or adjust the existing one first.",
+			_ => "You can't change this trainer's availability."
+		}, outcome != AvailabilityOutcome.Saved);
+
+		if (outcome == AvailabilityOutcome.Saved)
+		{
+			await ReloadAsync();
+		}
+	}
+
+	private async Task RemoveAvailabilityAsync(int availabilityId)
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		var outcome = await TrainerBookingService.RemoveAvailabilityAsync(db, userId, availabilityId);
+
+		SetMessage(outcome switch
+		{
+			AvailabilityOutcome.Saved => "Availability removed.",
+			AvailabilityOutcome.HasAppointments => "That window has appointments in it. Cancel them first, then remove the window.",
+			AvailabilityOutcome.NotFound => "That window no longer exists.",
+			_ => "You can't change this trainer's availability."
+		}, outcome != AvailabilityOutcome.Saved);
+
+		await ReloadAsync();
+	}
+
+	private async Task CancelAsync(int appointmentId)
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		var outcome = await TrainerBookingService.CancelAppointmentAsync(db, appointmentId, userId);
+
+		SetMessage(outcome switch
+		{
+			AppointmentOutcome.Done => "Appointment cancelled. The time is open for booking again.",
+			AppointmentOutcome.AlreadyStarted => "That appointment has already started.",
+			AppointmentOutcome.NotScheduled => "That appointment was already cancelled or completed.",
+			AppointmentOutcome.NotAllowed => "You can't cancel this appointment.",
+			_ => "That appointment could not be found."
+		}, outcome != AppointmentOutcome.Done);
+
+		await ReloadAsync();
+	}
+
+	private async Task CompleteAsync(int appointmentId)
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		var outcome = await TrainerBookingService.CompleteAppointmentAsync(db, appointmentId, userId);
+
+		SetMessage(outcome switch
+		{
+			AppointmentOutcome.Done => "Appointment marked as completed.",
+			AppointmentOutcome.NotStarted => "That appointment hasn't started yet.",
+			AppointmentOutcome.NotScheduled => "That appointment was already cancelled or completed.",
+			AppointmentOutcome.NotAllowed => "You can't update this appointment.",
+			_ => "That appointment could not be found."
+		}, outcome != AppointmentOutcome.Done);
+
+		await ReloadAsync();
+	}
+}

@@ -1,0 +1,91 @@
+@page "/trainers"
+@attribute [Authorize]
+
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+
+<PageTitle>Trainers</PageTitle>
+
+<h1>Trainers</h1>
+<p>Meet our trainers, see when they are available, and book a one-on-one appointment.</p>
+
+@if (isLoading)
+{
+	<p>Loading trainers...</p>
+}
+else if (trainers.Count == 0)
+{
+	<p>There are no trainers available right now.</p>
+}
+else
+{
+	<div class="row g-3">
+		@foreach (var item in trainers)
+		{
+			<div class="col-md-6">
+				<div class="card h-100 p-3">
+					<h4 class="mb-0">@item.Trainer.Name</h4>
+					<p class="text-muted">@item.Trainer.Role</p>
+
+					@if (!string.IsNullOrWhiteSpace(item.Trainer.Certification))
+					{
+						<p class="mb-1"><strong>Certification:</strong> @item.Trainer.Certification</p>
+					}
+
+					@if (!string.IsNullOrWhiteSpace(item.Trainer.Specialties))
+					{
+						<p class="mb-1"><strong>Specialties:</strong> @item.Trainer.Specialties</p>
+					}
+
+					@if (!string.IsNullOrWhiteSpace(item.Trainer.Bio))
+					{
+						<p>@item.Trainer.Bio</p>
+					}
+
+					<p class="mb-3">
+						<strong>Next opening:</strong>
+						@(item.NextOpening is DateTime next ? next.ToString("dddd, MMM d 'at' h:mm tt") : "No openings in the next two weeks")
+					</p>
+
+					<div class="mt-auto">
+						<a href="trainers/@item.Trainer.UserId" class="btn btn-primary">View availability &amp; book</a>
+					</div>
+				</div>
+			</div>
+		}
+	</div>
+}
+
+@code {
+	private sealed record TrainerListItem(Staff Trainer, DateTime? NextOpening);
+
+	private List<TrainerListItem> trainers = new();
+	private bool isLoading = true;
+
+	protected override async Task OnInitializedAsync()
+	{
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+
+			var staff = await db.Staff.AsNoTracking()
+				.Where(s => s.Status == StaffStatus.Active && s.Role.Contains("Trainer"))
+				.OrderBy(s => s.Name)
+				.ToListAsync();
+
+			foreach (var trainer in staff)
+			{
+				var slots = await TrainerBookingService.GetOpenSlotsAsync(db, trainer.UserId, 30);
+				trainers.Add(new TrainerListItem(trainer, slots.Count > 0 ? slots[0] : null));
+			}
+		}
+		finally
+		{
+			isLoading = false;
+		}
+	}
+}

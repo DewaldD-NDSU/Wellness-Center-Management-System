@@ -369,6 +369,67 @@ namespace Wellness_Center_Management_System.Migrations
                     b.ToTable("StaffSchedules");
                 });
 
+            modelBuilder.Entity("Wellness_Center_Management_System.Models.TrainerAppointment", b =>
+                {
+                    b.Property<int>("AppointmentId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("AppointmentId"));
+
+                    b.Property<DateTime>("DateTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("DurationMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MemberId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SessionType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TrainerId")
+                        .HasColumnType("int");
+
+                    b.HasKey("AppointmentId");
+
+                    b.HasIndex("MemberId", "DateTime");
+
+                    b.HasIndex("TrainerId", "DateTime");
+
+                    b.ToTable("TrainerAppointments");
+                });
+
+            modelBuilder.Entity("Wellness_Center_Management_System.Models.TrainerAvailability", b =>
+                {
+                    b.Property<int>("AvailabilityId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("AvailabilityId"));
+
+                    b.Property<DateTime>("EndTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("StartTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("TrainerId")
+                        .HasColumnType("int");
+
+                    b.HasKey("AvailabilityId");
+
+                    b.HasIndex("TrainerId", "StartTime");
+
+                    b.ToTable("TrainerAvailabilities");
+                });
+
             modelBuilder.Entity("Wellness_Center_Management_System.Models.User", b =>
                 {
                     b.Property<int>("UserId")
@@ -459,6 +520,10 @@ namespace Wellness_Center_Management_System.Migrations
                 {
                     b.HasBaseType("Wellness_Center_Management_System.Models.User");
 
+                    b.Property<string>("Bio")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<string>("Certification")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
@@ -467,6 +532,10 @@ namespace Wellness_Center_Management_System.Migrations
                         .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("Specialties")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
 
                     b.Property<int>("Status")
                         .HasColumnType("int");
