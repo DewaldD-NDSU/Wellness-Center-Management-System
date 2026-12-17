@@ -58,7 +58,7 @@ else
 
 	@if (payingPass is not null)
 	{
-		<h2 class="h5">Pay for the pass for @payingPass.GuestName (@payingPass.VisitDate.ToString("MMM d"))</h2>
+		<h2 id="pay-pass-panel" class="h5">Pay for the pass for @payingPass.GuestName (@payingPass.VisitDate.ToString("MMM d"))</h2>
 		<p>Amount due: @payingPass.Amount.ToString("C")</p>
 		<CardForm Card="card" Busy="busy" SubmitLabel="@($"Pay {payingPass.Amount:C}")" Submit="PayExistingAsync" Cancel="CancelPay" />
 	}
@@ -134,7 +134,7 @@ else
 						<td>
 							@if (pass.PassStatus == GuestDayPassStatus.Pending && pass.PaymentStatus != BillingPaymentStatus.Paid)
 							{
-								<button class="btn btn-sm btn-outline-primary" @onclick="() => StartPay(pass)">Pay now</button>
+								<button class="btn btn-sm btn-outline-primary" data-focus="pay-pass-panel" @onclick="() => StartPay(pass)">Pay now</button>
 							}
 						</td>
 					</tr>

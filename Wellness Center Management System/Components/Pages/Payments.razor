@@ -48,7 +48,7 @@ else
 							<td>@(alert.Record.FailureReason ?? "Payment failed")</td>
 							<td>@BillingService.ToLocal(alert.Record.Timestamp).ToString("MMM d, h:mm tt")</td>
 							<td class="text-nowrap">
-								<button class="btn btn-sm btn-outline-dark" @onclick="() => OpenMember(alert.Record.MemberId, alert.Record.TransactionId)">Collect</button>
+								<button class="btn btn-sm btn-outline-dark" data-focus="payables-panel" @onclick="() => OpenMember(alert.Record.MemberId, alert.Record.TransactionId)">Collect</button>
 								<button class="btn btn-sm btn-outline-secondary" @onclick="() => Acknowledge(alert.Record.TransactionId)">Acknowledge</button>
 							</td>
 						</tr>
@@ -86,7 +86,7 @@ else
 		<ul class="list-group mb-3" style="max-width: 420px;">
 			@foreach (var match in matches)
 			{
-				<li class="list-group-item list-group-item-action" style="cursor: pointer;" @onclick="() => OpenMember(match.UserId, null)">
+				<li class="list-group-item list-group-item-action" style="cursor: pointer;" data-focus="payables-panel" @onclick="() => OpenMember(match.UserId, null)">
 					@match.Name <small class="text-muted">@AccountEmail.Display(match.Email)</small>
 				</li>
 			}
@@ -96,7 +96,7 @@ else
 	@if (payables is not null)
 	{
 		<hr />
-		<h2 class="h4">@payables.Member.Name</h2>
+		<h2 id="payables-panel" class="h4">@payables.Member.Name</h2>
 		<p class="text-muted">
 			@if (payables.Plan is not null)
 			{
@@ -227,7 +227,7 @@ else
 								}
 								else if (record.RefundableAmount > 0 || record.IsOutstanding)
 								{
-									<button class="btn btn-sm btn-outline-secondary" @onclick="() => StartAdjust(record)">Refund / adjust</button>
+									<button class="btn btn-sm btn-outline-secondary" data-focus="adjust-panel" @onclick="() => StartAdjust(record)">Refund / adjust</button>
 								}
 							</td>
 						</tr>
@@ -236,7 +236,7 @@ else
 						{
 							<tr>
 								<td colspan="6">
-									<div class="border rounded p-3">
+									<div id="adjust-panel" class="border rounded p-3">
 										<h5>Request a refund or adjustment</h5>
 										<p class="mb-2">
 											@if (isManager)

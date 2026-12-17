@@ -1,0 +1,202 @@
+@* A month calendar. Entries are drawn on every day they cover; selecting a day lists its entries in full underneath.
+   The page supplies the entries and, when it loads them per month, listens to MonthChanged. *@
+
+<div class="wc-cal">
+	<div class="wc-cal-bar">
+		<div class="btn-group" role="group" aria-label="Change month">
+			<button type="button" class="btn btn-outline-secondary btn-sm" aria-label="Previous month" @onclick="() => ChangeMonthAsync(current.AddMonths(-1))">&lsaquo;</button>
+			<button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => ChangeMonthAsync(MonthOf(DateTime.Today))">Today</button>
+			<button type="button" class="btn btn-outline-secondary btn-sm" aria-label="Next month" @onclick="() => ChangeMonthAsync(current.AddMonths(1))">&rsaquo;</button>
+		</div>
+		<h3 class="h5 mb-0">@current.ToString("MMMM yyyy")</h3>
+		@if (Legend is { Count: > 0 })
+		{
+			<div class="wc-cal-legend">
+				@foreach (var item in Legend)
+				{
+					<span><span class="wc-dot wc-ev-@item.Color"></span>@item.Label</span>
+				}
+			</div>
+		}
+	</div>
+
+	<div class="wc-cal-scroll">
+		<div class="wc-cal-grid" role="grid">
+			@foreach (var name in DayNames)
+			{
+				<div class="wc-cal-head" role="columnheader">@name</div>
+			}
+
+			@foreach (var day in days)
+			{
+				var items = EventsOn(day);
+				<div class="wc-cal-cell @(day.Month != current.Month ? "other" : "") @(day == DateTime.Today ? "today" : "") @(day == selectedDay ? "selected" : "")"
+					 role="gridcell" @onclick="() => selectedDay = day">
+					<span class="wc-cal-num">@day.Day</span>
+					@foreach (var item in items.Take(MaxPerCell))
+					{
+						<button type="button" class="wc-cal-event wc-ev-@item.Color @(item.Muted ? "wc-muted" : "")"
+								title="@Describe(item)" data-focus="@(CanAct(item) ? FocusId : null)"
+								@onclick="() => ClickedAsync(item, day)" @onclick:stopPropagation>
+							@if (item.Start.Date == day)
+							{
+								<span class="wc-cal-time">@item.Start.ToString("h:mmtt").ToLowerInvariant()</span>
+							}
+							@item.Title
+						</button>
+					}
+					@if (items.Count > MaxPerCell)
+					{
+						<button type="button" class="wc-cal-more" @onclick="() => selectedDay = day" @onclick:stopPropagation>+@(items.Count - MaxPerCell) more</button>
+					}
+				</div>
+			}
+		</div>
+	</div>
+
+	@if (selectedDay is DateTime chosen)
+	{
+		var dayItems = EventsOn(chosen);
+		<div class="wc-cal-day">
+			<h4 class="h6">@chosen.ToString("dddd, MMMM d")</h4>
+			@if (dayItems.Count == 0)
+			{
+				<p class="text-muted mb-0">@EmptyText</p>
+			}
+			else
+			{
+				<ul class="list-group">
+					@foreach (var item in dayItems)
+					{
+						<li class="list-group-item d-flex justify-content-between align-items-start gap-2 @(item.Muted ? "wc-muted" : "")">
+							<div>
+								<span class="wc-dot wc-ev-@item.Color"></span>
+								<strong>@item.Start.ToString("h:mm tt") &ndash; @item.End.ToString("h:mm tt")</strong>
+								@item.Title
+								@if (!string.IsNullOrWhiteSpace(item.Detail))
+								{
+									<div class="small text-muted">@item.Detail</div>
+								}
+							</div>
+							@if (CanAct(item))
+							{
+								<button type="button" class="btn btn-sm btn-outline-primary text-nowrap" data-focus="@FocusId"
+										@onclick="() => OnEventClick.InvokeAsync(item)">@ActionLabel</button>
+							}
+						</li>
+					}
+				</ul>
+			}
+		</div>
+	}
+</div>
+
+@code {
+	private const int MaxPerCell = 3;
+	private static readonly string[] DayNames = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+
+	[Parameter]
+	public IReadOnlyList<CalendarEvent> Events { get; set; } = Array.Empty<CalendarEvent>();
+
+	// The month to show (any date in it). Leave unset to start on the current month and let the calendar keep track.
+	[Parameter]
+	public DateTime? Month { get; set; }
+
+	[Parameter]
+	public EventCallback<DateTime> MonthChanged { get; set; }
+
+	[Parameter]
+	public EventCallback<CalendarEvent> OnEventClick { get; set; }
+
+	// Text of the button that acts on an entry (for example "Edit"). Leave empty when entries are view-only.
+	[Parameter]
+	public string? ActionLabel { get; set; }
+
+	// An element id to scroll to when the action runs, handled by the page's data-focus helper.
+	[Parameter]
+	public string? FocusId { get; set; }
+
+	[Parameter]
+	public IReadOnlyList<CalendarLegendItem>? Legend { get; set; }
+
+	[Parameter]
+	public string EmptyText { get; set; } = "Nothing is scheduled for this day.";
+
+	private DateTime current = MonthOf(DateTime.Today);
+	private DateTime? lastMonthParameter;
+	private DateTime? selectedDay;
+	private List<DateTime> days = new();
+	private Dictionary<DateTime, List<CalendarEvent>> byDay = new();
+
+	private bool CanAct(CalendarEvent item) =>
+		item.Actionable && OnEventClick.HasDelegate && !string.IsNullOrEmpty(ActionLabel);
+
+	public static DateTime MonthOf(DateTime date) => new(date.Year, date.Month, 1);
+
+	// The first day shown (a Sunday) and the day after the last one shown, so a page can load exactly what the grid draws.
+	public static (DateTime From, DateTime To) GridRange(DateTime month)
+	{
+		var first = MonthOf(month);
+		var last = first.AddMonths(1).AddDays(-1);
+		return (first.AddDays(-(int)first.DayOfWeek), last.AddDays(7 - (int)last.DayOfWeek));
+	}
+
+	protected override void OnParametersSet()
+	{
+		if (Month is DateTime requested && MonthOf(requested) != lastMonthParameter)
+		{
+			lastMonthParameter = MonthOf(requested);
+			current = lastMonthParameter.Value;
+		}
+
+		var (from, to) = GridRange(current);
+		days = Enumerable.Range(0, (to - from).Days).Select(i => from.AddDays(i)).ToList();
+
+		byDay = new Dictionary<DateTime, List<CalendarEvent>>();
+		foreach (var item in Events.OrderBy(e => e.Start).ThenBy(e => e.Title))
+		{
+			var lastDay = (item.End > item.Start ? item.End.AddTicks(-1) : item.Start).Date;
+			for (var day = item.Start.Date; day <= lastDay && day < to; day = day.AddDays(1))
+			{
+				if (day < from)
+				{
+					continue;
+				}
+
+				if (!byDay.TryGetValue(day, out var list))
+				{
+					byDay[day] = list = new List<CalendarEvent>();
+				}
+
+				list.Add(item);
+			}
+		}
+
+		if (selectedDay is null || selectedDay < from || selectedDay >= to || MonthOf(selectedDay.Value) != current)
+		{
+			selectedDay = MonthOf(DateTime.Today) == current ? DateTime.Today : current;
+		}
+	}
+
+	private List<CalendarEvent> EventsOn(DateTime day) =>
+		byDay.TryGetValue(day, out var list) ? list : new List<CalendarEvent>();
+
+	private static string Describe(CalendarEvent item) =>
+		$"{item.Start:h:mm tt} - {item.End:h:mm tt}: {item.Title}" + (string.IsNullOrWhiteSpace(item.Detail) ? "" : $" ({item.Detail})");
+
+	private async Task ChangeMonthAsync(DateTime month)
+	{
+		current = MonthOf(month);
+		selectedDay = MonthOf(DateTime.Today) == current ? DateTime.Today : current;
+		await MonthChanged.InvokeAsync(current);
+	}
+
+	private async Task ClickedAsync(CalendarEvent item, DateTime day)
+	{
+		selectedDay = day;
+		if (CanAct(item))
+		{
+			await OnEventClick.InvokeAsync(item);
+		}
+	}
+}

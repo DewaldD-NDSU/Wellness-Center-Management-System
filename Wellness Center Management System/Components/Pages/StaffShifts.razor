@@ -53,13 +53,13 @@
 		@if (canManage)
 		{
 			<div class="d-flex flex-wrap gap-2 mb-3">
-				<button class="btn btn-primary" @onclick="ShowNewShift">+ Assign a shift</button>
+				<button class="btn btn-primary" data-focus="shift-form" @onclick="ShowNewShift">+ Assign a shift</button>
 				<a class="btn btn-outline-secondary" href="schedule-manager">Class schedule</a>
 			</div>
 
 			@if (showShiftForm)
 			{
-				<div class="card mb-4">
+				<div id="shift-form" class="card mb-4">
 					<div class="card-body">
 						<h4>@(editingShiftId is null ? "Assign a shift" : "Change shift")</h4>
 						<div class="row g-3">
@@ -95,7 +95,7 @@
 							</div>
 							<div class="col-md-4">
 								<label class="form-label" for="shStart">Starts</label>
-								<input id="shStart" type="datetime-local" class="form-control" @bind="shStart" @bind:format="yyyy-MM-ddTHH:mm" />
+								<input id="shStart" type="datetime-local" class="form-control" value="@ShStartInput" @onchange="e => ShStartInput = e.Value?.ToString()" />
 							</div>
 							<div class="col-md-4">
 								<label class="form-label" for="shHours">Length (hours)</label>
@@ -141,18 +141,25 @@
 		}
 
 		<div class="d-flex flex-wrap align-items-end gap-3 mb-2">
-			<div>
-				<label class="form-label" for="from">From</label>
-				<input id="from" type="date" class="form-control" @bind="from" @bind:after="LoadAsync" />
+			<div class="btn-group btn-group-sm mb-1" role="group" aria-label="Schedule view">
+				<button type="button" class="btn @(calendarMode ? "btn-primary" : "btn-outline-primary")" @onclick="() => SetModeAsync(true)">Calendar</button>
+				<button type="button" class="btn @(!calendarMode ? "btn-primary" : "btn-outline-primary")" @onclick="() => SetModeAsync(false)">List</button>
 			</div>
-			<div>
-				<label class="form-label" for="days">Days to show</label>
-				<select id="days" class="form-select" @bind="days" @bind:after="LoadAsync">
-					<option value="7">7</option>
-					<option value="14">14</option>
-					<option value="30">30</option>
-				</select>
-			</div>
+			@if (!calendarMode)
+			{
+				<div>
+					<label class="form-label" for="from">From</label>
+					<input id="from" type="date" class="form-control" @bind="from" @bind:after="LoadAsync" />
+				</div>
+				<div>
+					<label class="form-label" for="days">Days to show</label>
+					<select id="days" class="form-select" @bind="days" @bind:after="LoadAsync">
+						<option value="7">7</option>
+						<option value="14">14</option>
+						<option value="30">30</option>
+					</select>
+				</div>
+			}
 			@if (!canManage)
 			{
 				<div class="form-check mb-2">
@@ -162,7 +169,13 @@
 			}
 		</div>
 
-		@if (shifts.Count == 0)
+		@if (calendarMode)
+		{
+			<CalendarView Events="ShiftEvents" Month="calendarMonth" MonthChanged="OnMonthChangedAsync"
+						  OnEventClick="OnShiftClicked" ActionLabel="Edit" FocusId="shift-form"
+						  Legend="ShiftLegend" EmptyText="No shifts on this day." />
+		}
+		else if (shifts.Count == 0)
 		{
 			<p>No shifts in this period.</p>
 		}
@@ -211,7 +224,7 @@
 								@if (canManage)
 								{
 									<td class="text-nowrap">
-										<button class="btn btn-sm btn-outline-primary me-1" @onclick="() => EditShift(row)">Edit</button>
+										<button class="btn btn-sm btn-outline-primary me-1" data-focus="shift-form" @onclick="() => EditShift(row)">Edit</button>
 										<button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteShift(row)">Remove</button>
 									</td>
 								}
@@ -380,6 +393,49 @@
 	private DateTime from = DateTime.Today;
 	private int days = 14;
 	private bool mineOnly;
+	private bool calendarMode = true;
+	private DateTime calendarMonth = CalendarView.MonthOf(DateTime.Today);
+
+	private static readonly CalendarLegendItem[] ShiftLegend =
+	{
+		new("primary", "Shift"),
+		new("success", "Your shift"),
+		new("warning", "Has a warning"),
+		new("danger", "Conflict"),
+	};
+
+	private IReadOnlyList<CalendarEvent> ShiftEvents => shifts.Select(row =>
+	{
+		var s = row.Shift;
+		var color = row.Conflicts.Count > 0 ? "danger"
+			: row.Warnings.Count > 0 ? "warning"
+			: s.StaffId == userId ? "success" : "primary";
+		var detail = $"{row.StaffName} · {s.AssignedRole} · {s.LocationZone}"
+			+ (string.IsNullOrEmpty(s.Notes) ? "" : $" · {s.Notes}")
+			+ string.Concat(row.Conflicts.Select(c => " · Conflict: " + c))
+			+ string.Concat(row.Warnings.Select(w => " · Warning: " + w));
+		return new CalendarEvent($"h{s.ScheduleId}", s.ShiftStart, s.ShiftEnd, row.StaffName, detail, color, Data: row, Actionable: canManage);
+	}).ToList();
+
+	private void OnShiftClicked(CalendarEvent item)
+	{
+		if (item.Data is ShiftRow row)
+		{
+			EditShift(row);
+		}
+	}
+
+	private async Task SetModeAsync(bool calendar)
+	{
+		calendarMode = calendar;
+		await LoadAsync();
+	}
+
+	private async Task OnMonthChangedAsync(DateTime month)
+	{
+		calendarMonth = month;
+		await LoadAsync();
+	}
 
 	private List<ShiftRow> shifts = new();
 	private List<ScheduleIssue> issues = new();
@@ -394,8 +450,33 @@
 	private int shStaffId;
 	private string shRole = string.Empty;
 	private string shZone = string.Empty;
+	private const string StartFormat = "yyyy-MM-ddTHH:mm";
 	private DateTime shStart = DateTime.Today.AddDays(1).AddHours(9);
+	private string shStartText = DateTime.Today.AddDays(1).AddHours(9).ToString(StartFormat);
+	private bool shStartValid = true;
 	private double shHours = 8;
+
+	// The picker's raw text is kept as typed, so a half-edited or cleared value is never overwritten by the server.
+	private string ShStartInput
+	{
+		get => shStartText;
+		set
+		{
+			shStartText = value ?? string.Empty;
+			shStartValid = DateTime.TryParse(shStartText, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var parsed);
+			if (shStartValid)
+			{
+				shStart = parsed;
+			}
+		}
+	}
+
+	private void SetShiftStart(DateTime value)
+	{
+		shStart = value;
+		shStartText = value.ToString(StartFormat);
+		shStartValid = true;
+	}
 	private string? shNotes;
 	private string? previewMessage;
 	private bool previewOk;
@@ -421,9 +502,11 @@
 		await using var db = await DbFactory.CreateDbContextAsync();
 		canManage = await StaffScheduleService.CanManageAsync(db, userId);
 
-		var to = from.Date.AddDays(days);
-		shifts = await StaffScheduleService.GetShiftsAsync(db, from.Date, to, !canManage && mineOnly ? userId : null);
-		issues = canManage ? await StaffScheduleService.ScanAsync(db, from.Date, to) : new List<ScheduleIssue>();
+		var (rangeFrom, to) = calendarMode
+			? CalendarView.GridRange(calendarMonth)
+			: (from.Date, from.Date.AddDays(days));
+		shifts = await StaffScheduleService.GetShiftsAsync(db, rangeFrom, to, !canManage && mineOnly ? userId : null);
+		issues = canManage ? await StaffScheduleService.ScanAsync(db, rangeFrom, to) : new List<ScheduleIssue>();
 
 		staff = await db.Staff.AsNoTracking().OrderBy(s => s.Name).ToListAsync();
 		certifications = await db.StaffCertifications.AsNoTracking().OrderBy(c => c.Name).ToListAsync();
@@ -454,7 +537,7 @@
 		shStaffId = 0;
 		shRole = string.Empty;
 		shZone = string.Empty;
-		shStart = DateTime.Today.AddDays(1).AddHours(9);
+		SetShiftStart(DateTime.Today.AddDays(1).AddHours(9));
 		shHours = 8;
 		shNotes = null;
 		previewMessage = null;
@@ -468,7 +551,7 @@
 		shStaffId = row.Shift.StaffId;
 		shRole = row.Shift.AssignedRole;
 		shZone = row.Shift.LocationZone;
-		shStart = row.Shift.ShiftStart;
+		SetShiftStart(row.Shift.ShiftStart);
 		shHours = (row.Shift.ShiftEnd - row.Shift.ShiftStart).TotalHours;
 		shNotes = row.Shift.Notes;
 		previewMessage = null;
@@ -487,6 +570,13 @@
 
 	private async Task PreviewShift()
 	{
+		if (!shStartValid)
+		{
+			previewOk = false;
+			previewMessage = "Enter a complete start date and time.";
+			return;
+		}
+
 		await using var db = await DbFactory.CreateDbContextAsync();
 		var result = await StaffScheduleService.PreviewAsync(db, BuildShiftInput());
 		previewOk = result.Success;
@@ -497,6 +587,13 @@
 
 	private async Task SaveShift()
 	{
+		if (!shStartValid)
+		{
+			previewOk = false;
+			previewMessage = "Enter a complete start date and time.";
+			return;
+		}
+
 		await using var db = await DbFactory.CreateDbContextAsync();
 		var result = await StaffScheduleService.SaveShiftAsync(db, userId, BuildShiftInput());
 		if (!result.Success)

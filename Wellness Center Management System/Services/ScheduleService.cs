@@ -190,10 +190,10 @@ namespace Wellness_Center_Management_System.Services
                 errors.Add("The session must start in the future.");
             }
 
-            var open = await FacilityService.CheckFacilityOpenForBookingAsync(db, input.Start, input.End);
+            var open = await FacilityService.CheckRoomOpenForBookingAsync(db, room, input.Start, input.End);
             if (!open.Open)
             {
-                errors.Add($"The facility isn't open then. {open.Reason}");
+                errors.Add($"{(room.Length >= 2 ? room : "The facility")} isn't open then. {open.Reason}");
             }
 
             if (room.Length >= 2 && await MaintenanceService.IsLocationClosedAsync(db, room))

@@ -14,14 +14,14 @@
 			<p>Manage Wellness Center membership plans.</p>
 		</div>
 
-		<button class="add-membership-button" @onclick="ShowAddForm">
+		<button class="add-membership-button" data-focus="membership-form" @onclick="ShowAddForm">
 			+ Add Membership
 		</button>
 	</div>
 
 	@if (showForm)
 	{
-		<div class="memberships-panel add-membership-panel">
+		<div id="membership-form" class="memberships-panel add-membership-panel">
 			<h3>@(editingMembership == null ? "Add New Membership" : "Edit Membership")</h3>
 
 			<div class="form-group">
@@ -112,7 +112,7 @@
 							<td>@membership.Status</td>
 							<td>
 								<div class="membership-actions">
-									<button class="edit-button"
+									<button class="edit-button" data-focus="membership-form"
 											@onclick="() => ShowEditForm(membership)">
 										Edit
 									</button>

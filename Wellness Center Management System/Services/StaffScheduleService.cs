@@ -199,9 +199,14 @@ namespace Wellness_Center_Management_System.Services
             if (input.Start.Date == input.End.Date)
             {
                 var open = await FacilityService.CheckOpenAsync(db, null, input.Start, input.End);
+                if (open.Open && await FacilityService.FindAmenityForRoomAsync(db, input.Zone) is int zoneAmenity)
+                {
+                    open = await FacilityService.CheckOpenAsync(db, zoneAmenity, input.Start, input.End);
+                }
+
                 if (!open.Open)
                 {
-                    warnings.Add($"The shift is outside facility hours. {open.Reason}");
+                    warnings.Add($"The shift is outside opening hours. {open.Reason}");
                 }
             }
 

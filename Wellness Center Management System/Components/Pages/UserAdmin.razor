@@ -154,7 +154,7 @@ else
 							<td><span class="badge @StatusClass(row.Status)">@row.Status</span></td>
 							<td>@row.Phone</td>
 							<td>@row.AccessCard</td>
-							<td><button class="btn btn-sm btn-outline-primary" @onclick="() => Select(row)">Manage</button></td>
+							<td><button class="btn btn-sm btn-outline-primary" data-focus="reason" @onclick="() => Select(row)">Manage</button></td>
 						</tr>
 					}
 				</tbody>

@@ -6,9 +6,11 @@
 @using Wellness_Center_Management_System.Services
 
 @inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject IJSRuntime JS
 
-@* Facility announcements appear here, above every page. Emergencies stay until they are removed or expire. *@
-@foreach (var announcement in banners.Where(b => b.IsEmergency || !dismissed.Contains(b.AnnouncementId)))
+@* Facility announcements appear here, above every page. Emergencies stay until they are removed or expire.
+   Closed banners are remembered in this browser, and shown only once that memory has been read so they don't flash. *@
+@foreach (var announcement in banners.Where(b => b.IsEmergency || (dismissedLoaded && !dismissed.Contains(b.AnnouncementId))))
 {
 	<div class="alert @(announcement.IsEmergency ? "alert-danger" : "alert-info") rounded-0 mb-0 d-flex justify-content-between align-items-start gap-3"
 		 role="@(announcement.IsEmergency ? "alert" : "status")">
@@ -18,7 +20,7 @@
 		</div>
 		@if (!announcement.IsEmergency)
 		{
-			<button type="button" class="btn-close" aria-label="Dismiss" @onclick="() => dismissed.Add(announcement.AnnouncementId)"></button>
+			<button type="button" class="btn-close" aria-label="Dismiss" @onclick="() => DismissAsync(announcement.AnnouncementId)"></button>
 		}
 	</div>
 }
@@ -31,6 +33,7 @@
 	private readonly HashSet<int> dismissed = new();
 	private List<Announcement> banners = new();
 	private bool isStaff;
+	private bool dismissedLoaded;
 
 	protected override async Task OnInitializedAsync()
 	{
@@ -42,11 +45,39 @@
 		await LoadAsync();
 	}
 
-	protected override void OnAfterRender(bool firstRender)
+	protected override async Task OnAfterRenderAsync(bool firstRender)
 	{
-		if (firstRender)
+		if (!firstRender)
 		{
-			_ = PollAsync();
+			return;
+		}
+
+		try
+		{
+			foreach (var id in await JS.InvokeAsync<int[]>("wcUi.getDismissedBanners"))
+			{
+				dismissed.Add(id);
+			}
+		}
+		catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException)
+		{
+			// Without browser storage a closed banner simply returns on the next visit.
+		}
+
+		dismissedLoaded = true;
+		StateHasChanged();
+		_ = PollAsync();
+	}
+
+	private async Task DismissAsync(int announcementId)
+	{
+		dismissed.Add(announcementId);
+		try
+		{
+			await JS.InvokeVoidAsync("wcUi.dismissBanner", announcementId);
+		}
+		catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException)
+		{
 		}
 	}
 

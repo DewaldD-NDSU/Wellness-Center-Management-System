@@ -93,6 +93,7 @@ else
 								<button type="button"
 										class="btn btn-sm @(selectedSlot == slot.Key ? "btn-primary" : "btn-outline-primary")"
 										title="Up to @slot.Value minutes"
+										data-focus="duration"
 										@onclick="() => SelectSlot(slot.Key)">
 									@slot.Key.ToString("h:mm tt")
 									@if (slot.Value < MaxLength)

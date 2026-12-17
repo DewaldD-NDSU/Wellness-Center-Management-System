@@ -66,7 +66,7 @@ namespace Wellness_Center_Management_System.Services
     {
         // Open slots are offered on a half-hour grid from the start of each availability window.
         private const int SlotStepMinutes = 30;
-        private const int MaxWindowHours = 12;
+        public const int MaxWindowHours = 12;
 
         // Only the system administrator: accounts, settings and the audit log. Matches AuthHelper's "Admin" role.
         public static Task<bool> IsAdminAsync(WellnessCenterContext db, int userId) =>

@@ -42,14 +42,14 @@
 	else
 	{
 		<div class="d-flex flex-wrap gap-2 mb-3">
-			<button class="btn btn-primary" @onclick="ShowNewSession">+ Schedule a session</button>
-			<button class="btn btn-outline-primary" @onclick="ShowNewProgram">+ New program</button>
+			<button class="btn btn-primary" data-focus="session-form" @onclick="ShowNewSession">+ Schedule a session</button>
+			<button class="btn btn-outline-primary" data-focus="program-form" @onclick="ShowNewProgram">+ New program</button>
 			<a class="btn btn-outline-secondary" href="staff-schedule">Staff shifts</a>
 		</div>
 
 		@if (showSessionForm)
 		{
-			<div class="card mb-4">
+			<div id="session-form" class="card mb-4">
 				<div class="card-body">
 					<h4>@(editingSessionId is null ? "Schedule a session" : "Change session")</h4>
 					<div class="row g-3">
@@ -85,7 +85,7 @@
 						</div>
 						<div class="col-md-4">
 							<label class="form-label" for="sStart">Starts</label>
-							<input id="sStart" type="datetime-local" class="form-control" @bind="sStart" @bind:format="yyyy-MM-ddTHH:mm" />
+							<input id="sStart" type="datetime-local" class="form-control" value="@SStartInput" @onchange="e => SStartInput = e.Value?.ToString()" />
 						</div>
 						<div class="col-md-4">
 							<label class="form-label" for="sMinutes">Length (minutes)</label>
@@ -113,7 +113,7 @@
 
 		@if (showProgramForm)
 		{
-			<div class="card mb-4">
+			<div id="program-form" class="card mb-4">
 				<div class="card-body">
 					<h4>@(editingProgramId is null ? "New program" : "Edit program")</h4>
 					<div class="row g-3">
@@ -167,7 +167,7 @@
 
 		@if (cancelSessionId is not null)
 		{
-			<div class="card border-danger mb-4">
+			<div id="cancel-session-form" class="card border-danger mb-4">
 				<div class="card-body">
 					<h4>Cancel @cancelLabel</h4>
 					<p>Everyone registered or on the waitlist is notified and their registration is cancelled. Paid fees are refunded.</p>
@@ -182,12 +182,24 @@
 		}
 
 		<h3>Sessions</h3>
-		<div class="form-check mb-2">
-			<input id="showCancelled" type="checkbox" class="form-check-input" @bind="showCancelled" @bind:after="LoadAsync" />
-			<label class="form-check-label" for="showCancelled">Show cancelled sessions</label>
+		<div class="d-flex flex-wrap align-items-center gap-3 mb-2">
+			<div class="btn-group btn-group-sm" role="group" aria-label="Schedule view">
+				<button type="button" class="btn @(calendarMode ? "btn-primary" : "btn-outline-primary")" @onclick="() => SetModeAsync(true)">Calendar</button>
+				<button type="button" class="btn @(!calendarMode ? "btn-primary" : "btn-outline-primary")" @onclick="() => SetModeAsync(false)">List</button>
+			</div>
+			<div class="form-check mb-0">
+				<input id="showCancelled" type="checkbox" class="form-check-input" @bind="showCancelled" @bind:after="LoadAsync" />
+				<label class="form-check-label" for="showCancelled">Show cancelled sessions</label>
+			</div>
 		</div>
 
-		@if (sessions.Count == 0)
+		@if (calendarMode)
+		{
+			<CalendarView Events="SessionEvents" Month="calendarMonth" MonthChanged="OnMonthChangedAsync"
+						  OnEventClick="OnSessionClicked" ActionLabel="Edit" FocusId="session-form"
+						  Legend="SessionLegend" EmptyText="No sessions on this day." />
+		}
+		else if (sessions.Count == 0)
 		{
 			<p>No sessions are scheduled.</p>
 		}
@@ -228,8 +240,8 @@
 								<td>
 									@if (!row.Session.IsCancelled && row.Session.StartTime > DateTime.Now)
 									{
-										<button class="btn btn-sm btn-outline-primary me-1" @onclick="() => EditSession(row)">Edit</button>
-										<button class="btn btn-sm btn-outline-danger" @onclick="() => StartCancel(row)">Cancel</button>
+										<button class="btn btn-sm btn-outline-primary me-1" data-focus="session-form" @onclick="() => EditSession(row)">Edit</button>
+										<button class="btn btn-sm btn-outline-danger" data-focus="cancel-session-form" @onclick="() => StartCancel(row)">Cancel</button>
 									}
 								</td>
 							</tr>
@@ -261,7 +273,7 @@
 							<td>@program.TierText</td>
 							<td>@(program.ProviderQualifications ?? "None")</td>
 							<td>@(program.IsAvailable ? "Available" : "Unavailable")</td>
-							<td><button class="btn btn-sm btn-outline-primary" @onclick="() => EditProgram(program)">Edit</button></td>
+							<td><button class="btn btn-sm btn-outline-primary" data-focus="program-form" @onclick="() => EditProgram(program)">Edit</button></td>
 						</tr>
 					}
 				</tbody>
@@ -283,13 +295,82 @@
 	private List<string> rooms = new();
 	private List<SessionRow> sessions = new();
 	private bool showCancelled;
+	private bool calendarMode = true;
+	private DateTime calendarMonth = CalendarView.MonthOf(DateTime.Today);
+
+	private static readonly CalendarLegendItem[] SessionLegend =
+	{
+		new("primary", "Open"),
+		new("warning", "Nearly full"),
+		new("danger", "Full"),
+		new("secondary", "Past"),
+	};
+
+	private IReadOnlyList<CalendarEvent> SessionEvents => sessions.Select(row =>
+	{
+		var s = row.Session;
+		var color = s.IsCancelled || s.EndTime < DateTime.Now ? "secondary"
+			: row.Confirmed >= s.MaxCapacity ? "danger"
+			: row.Confirmed * 10 >= s.MaxCapacity * 8 ? "warning" : "primary";
+		var detail = $"{s.RoomLocation} · {row.InstructorName} · {row.Confirmed}/{s.MaxCapacity} registered"
+			+ (row.Waitlisted > 0 ? $" (+{row.Waitlisted} waiting)" : "")
+			+ (s.IsCancelled ? " · Cancelled" : "")
+			+ string.Concat(row.Warnings.Select(w => " · ⚠ " + w));
+		return new CalendarEvent($"s{s.SessionId}", s.StartTime, s.EndTime, row.ProgramName, detail, color,
+			Muted: s.IsCancelled, Data: row, Actionable: !s.IsCancelled && s.StartTime > DateTime.Now);
+	}).ToList();
+
+	private void OnSessionClicked(CalendarEvent item)
+	{
+		if (item.Data is SessionRow row)
+		{
+			EditSession(row);
+		}
+	}
+
+	private async Task SetModeAsync(bool calendar)
+	{
+		calendarMode = calendar;
+		await LoadAsync();
+	}
+
+	private async Task OnMonthChangedAsync(DateTime month)
+	{
+		calendarMonth = month;
+		await LoadAsync();
+	}
 
 	private bool showSessionForm;
 	private int? editingSessionId;
 	private int sProgramId;
 	private int sInstructorId;
 	private string sRoom = string.Empty;
+	private const string StartFormat = "yyyy-MM-ddTHH:mm";
 	private DateTime sStart = DateTime.Today.AddDays(1).AddHours(9);
+	private string sStartText = DateTime.Today.AddDays(1).AddHours(9).ToString(StartFormat);
+	private bool sStartValid = true;
+
+	// The picker's raw text is kept as typed, so a half-edited or cleared value is never overwritten by the server.
+	private string SStartInput
+	{
+		get => sStartText;
+		set
+		{
+			sStartText = value ?? string.Empty;
+			sStartValid = DateTime.TryParse(sStartText, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var parsed);
+			if (sStartValid)
+			{
+				sStart = parsed;
+			}
+		}
+	}
+
+	private void SetSessionStart(DateTime value)
+	{
+		sStart = value;
+		sStartText = value.ToString(StartFormat);
+		sStartValid = true;
+	}
 	private int sMinutes = 60;
 	private int sCapacity = 15;
 	private string? previewMessage;
@@ -323,7 +404,15 @@
 		programs = await db.ServiceCatalogs.AsNoTracking().OrderBy(s => s.ServiceName).ToListAsync();
 		instructors = await ScheduleService.GetInstructorsAsync(db);
 		rooms = await ScheduleService.GetRoomsAsync(db);
-		sessions = await ScheduleService.GetSessionsAsync(db, DateTime.Today, null, showCancelled);
+		if (calendarMode)
+		{
+			var (from, to) = CalendarView.GridRange(calendarMonth);
+			sessions = await ScheduleService.GetSessionsAsync(db, from, to, showCancelled);
+		}
+		else
+		{
+			sessions = await ScheduleService.GetSessionsAsync(db, DateTime.Today, null, showCancelled);
+		}
 		isLoading = false;
 	}
 
@@ -351,7 +440,7 @@
 		sProgramId = 0;
 		sInstructorId = 0;
 		sRoom = string.Empty;
-		sStart = DateTime.Today.AddDays(1).AddHours(9);
+		SetSessionStart(DateTime.Today.AddDays(1).AddHours(9));
 		sMinutes = 60;
 		sCapacity = 15;
 		message = null;
@@ -365,7 +454,7 @@
 		sProgramId = row.Session.ServiceId;
 		sInstructorId = row.Session.InstructorId;
 		sRoom = row.Session.RoomLocation;
-		sStart = row.Session.StartTime;
+		SetSessionStart(row.Session.StartTime);
 		sMinutes = (int)(row.Session.EndTime - row.Session.StartTime).TotalMinutes;
 		sCapacity = row.Session.MaxCapacity;
 		message = null;
@@ -377,6 +466,13 @@
 
 	private async Task PreviewSession()
 	{
+		if (!sStartValid)
+		{
+			previewOk = false;
+			previewMessage = "Enter a complete start date and time.";
+			return;
+		}
+
 		await using var db = await DbFactory.CreateDbContextAsync();
 		var result = await ScheduleService.PreviewAsync(db, BuildSessionInput());
 		previewOk = result.Success;
@@ -387,6 +483,13 @@
 
 	private async Task SaveSession()
 	{
+		if (!sStartValid)
+		{
+			previewOk = false;
+			previewMessage = "Enter a complete start date and time.";
+			return;
+		}
+
 		await using var db = await DbFactory.CreateDbContextAsync();
 		var result = await ScheduleService.SaveSessionAsync(db, userId, BuildSessionInput());
 		if (!result.Success)

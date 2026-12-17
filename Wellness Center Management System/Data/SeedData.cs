@@ -1233,8 +1233,8 @@ namespace Wellness_Center_Management_System.Data
                     context.OperatingHours.Add(new OperatingHours
                     {
                         Day = day,
-                        OpensAt = TimeSpan.FromHours(weekend ? 8 : 6),
-                        ClosesAt = TimeSpan.FromHours(weekend ? 20 : 22)
+                        OpensAt = weekend ? TimeSpan.FromHours(8) : FacilityService.DefaultOpens,
+                        ClosesAt = weekend ? TimeSpan.FromHours(20) : FacilityService.DefaultCloses
                     });
                 }
             }

@@ -108,7 +108,7 @@ else
 			}
 			else if (reschedulingId == appointment.AppointmentId)
 			{
-				<div class="alert alert-info mb-0">
+				<div id="reschedule-panel" class="alert alert-info mb-0">
 					<p class="mb-2"><strong>Pick a new time</strong> for this @appointment.DurationMinutes-minute session.</p>
 					@if (openSlots.Count == 0)
 					{
@@ -136,7 +136,7 @@ else
 			else
 			{
 				<div class="d-flex gap-2">
-					<button type="button" class="btn btn-outline-primary btn-sm" @onclick="() => StartRescheduleAsync(appointment)">
+					<button type="button" class="btn btn-outline-primary btn-sm" data-focus="reschedule-panel" @onclick="() => StartRescheduleAsync(appointment)">
 						Reschedule
 					</button>
 					<button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => confirmingId = appointment.AppointmentId">

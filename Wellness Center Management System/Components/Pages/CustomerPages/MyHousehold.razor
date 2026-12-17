@@ -43,7 +43,7 @@
 					<h4>Household Details</h4>
 					@if (!editingDetails)
 					{
-						<button type="button" class="btn btn-sm btn-outline-secondary" @onclick="StartEditDetails">Edit details</button>
+						<button type="button" class="btn btn-sm btn-outline-secondary" data-focus="edit-address" @onclick="StartEditDetails">Edit details</button>
 					}
 				</div>
 
@@ -98,7 +98,7 @@
 				<h4 class="mb-0">Household Members</h4>
 				@if (!showForm)
 				{
-					<button type="button" class="btn btn-primary" @onclick="StartAdd">Add Dependent</button>
+					<button type="button" class="btn btn-primary" data-focus="dependent-form" @onclick="StartAdd">Add Dependent</button>
 				}
 			</div>
 
@@ -154,7 +154,7 @@
 									}
 								</td>
 								<td class="text-end text-nowrap">
-									<button type="button" class="btn btn-sm btn-outline-secondary"
+									<button type="button" class="btn btn-sm btn-outline-secondary" data-focus="dependent-form"
 											@onclick="() => StartEdit(dependent)">
 										Edit
 									</button>
@@ -210,7 +210,7 @@
 
 		@if (showForm)
 		{
-			<div class="card mb-3 p-3">
+			<div id="dependent-form" class="card mb-3 p-3">
 				<h4>@(editingId is null ? "Add Dependent" : "Edit Dependent")</h4>
 
 				@if (formErrors.Count > 0)
@@ -555,9 +555,9 @@
 		{
 			formErrors.Add("Date of birth cannot be in the future.");
 		}
-		else if (AgeHelper.CalculateAge(dateOfBirth) >= 18)
+		else if (AgeHelper.CalculateAge(dateOfBirth) >= ServiceCatalog.AdultAge)
 		{
-			formErrors.Add("Dependents must be under 18 years old.");
+			formErrors.Add($"Dependents must be under {ServiceCatalog.AdultAge} years old.");
 		}
 
 		if (editingId is null && !form.GuardianConsent)

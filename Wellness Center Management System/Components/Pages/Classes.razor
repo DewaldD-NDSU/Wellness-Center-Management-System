@@ -1,6 +1,9 @@
 ﻿@page "/classes"
 
+@attribute [Authorize(Roles = "Member,HouseholdAccount,Staff")]
+
 @using System.Security.Claims
+@using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.EntityFrameworkCore
 @using Wellness_Center_Management_System.Data
@@ -44,8 +47,14 @@
         @if (currentMember is null || participant is null)
         {
             <div class="alert alert-info">
-                Log in with a member account to view your service eligibility
-                and register for classes.
+                @if (isStaffViewer)
+                {
+                    <text>You are viewing the schedule as staff. Registration is done by members from their own accounts.</text>
+                }
+                else
+                {
+                    <text>Log in with a member account to view your service eligibility and register for classes.</text>
+                }
             </div>
         }
         else
@@ -167,7 +176,7 @@
                             else if (currentMember is null || participant is null)
                             {
                                 <span class="badge bg-secondary">
-                                    Member Login Required
+                                    @(isStaffViewer ? "Members Only" : "Member Login Required")
                                 </span>
                             }
                             else if (fitnessClass.IsEligible)
@@ -235,7 +244,17 @@
                                             @session.AvailableSpots
                                         </p>
 
-                                        @if (!fitnessClass.IsAvailable)
+                                        @if (isStaffViewer)
+                                        {
+                                            <span class="badge @(session.AvailableSpots > 0 ? "bg-success" : "bg-warning text-dark")">
+                                                @(session.AvailableSpots > 0 ? "Spots Available" : "Session Full")
+                                            </span>
+                                            @if (session.IsLocationClosed)
+                                            {
+                                                <span class="badge bg-danger ms-1">Location closed</span>
+                                            }
+                                        }
+                                        else if (!fitnessClass.IsAvailable)
                                         {
                                             <span class="badge bg-danger">
                                                 Registration Unavailable
@@ -332,6 +351,7 @@
     // currentMember is the logged-in user; participant is who is being registered (themselves or a dependent).
     private Member? currentMember;
     private Member? participant;
+    private bool isStaffViewer;
     private MembershipPlan? participantPlan;
     private List<Member> dependents = new();
     private int? memberAge;
@@ -400,6 +420,8 @@
 
             var userIdValue =
                 authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            isStaffViewer = authState.User.IsInRole("Staff") && !authState.User.IsInRole("Member");
 
             if (int.TryParse(userIdValue, out var userId))
             {

@@ -22,6 +22,10 @@ namespace Wellness_Center_Management_System.Services
     // context and the acting user, and re-checks on the server that the user is an administrator.
     public static class FacilityService
     {
+        // Used when a day has no saved hours yet (settings page, new amenities) and by the seed data for weekdays.
+        public static readonly TimeSpan DefaultOpens = TimeSpan.FromHours(6);
+        public static readonly TimeSpan DefaultCloses = TimeSpan.FromHours(22);
+
         public static Task<bool> CanConfigureAsync(WellnessCenterContext db, int userId) =>
             TrainerBookingService.IsAdminAsync(db, userId);
 
@@ -156,7 +160,7 @@ namespace Wellness_Center_Management_System.Services
             return Enumerable.Range(0, 7)
                 .Select(i => (DayOfWeek)((i + 1) % 7))
                 .Select(d => rows.FirstOrDefault(r => r.Day == d)
-                    ?? new OperatingHours { AmenityId = amenityId, Day = d, OpensAt = TimeSpan.FromHours(6), ClosesAt = TimeSpan.FromHours(22) })
+                    ?? new OperatingHours { AmenityId = amenityId, Day = d, OpensAt = DefaultOpens, ClosesAt = DefaultCloses })
                 .ToList();
         }
 
@@ -217,6 +221,41 @@ namespace Wellness_Center_Management_System.Services
         // Applies the "enforce operating hours" rule, so callers don't each have to read the setting.
         public static async Task<OpenCheck> CheckFacilityOpenForBookingAsync(WellnessCenterContext db, DateTime start, DateTime end) =>
             FacilityRules.Bool(SettingCatalog.EnforceHours) ? await CheckOpenAsync(db, null, start, end) : OpenCheck.Yes;
+
+        // Sessions and shifts name a room ("Pool") while amenities have fuller names ("Swimming Pool"). A room belongs to the amenity
+        // whose name is the same as, or contains, the room name, so that amenity's hours, closures and in-service status apply there.
+        public static async Task<int?> FindAmenityForRoomAsync(WellnessCenterContext db, string? room)
+        {
+            var name = room?.Trim();
+            if (string.IsNullOrEmpty(name) || name.Length < 3)
+            {
+                return null;
+            }
+
+            var amenities = await db.Amenities.AsNoTracking().Select(a => new { a.AmenityId, a.Name }).ToListAsync();
+            var exact = amenities.FirstOrDefault(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+            var partial = exact ?? amenities.FirstOrDefault(a => a.Name.Contains(name, StringComparison.OrdinalIgnoreCase));
+            return partial?.AmenityId;
+        }
+
+        // Like CheckFacilityOpenForBookingAsync, but a room that is an amenity (the pool, say) follows that amenity's own schedule.
+        public static async Task<OpenCheck> CheckRoomOpenForBookingAsync(WellnessCenterContext db, string? room, DateTime start, DateTime end)
+        {
+            if (!FacilityRules.Bool(SettingCatalog.EnforceHours))
+            {
+                return OpenCheck.Yes;
+            }
+
+            var open = await CheckOpenAsync(db, null, start, end);
+            if (!open.Open)
+            {
+                return open;
+            }
+
+            return await FindAmenityForRoomAsync(db, room) is int amenityId
+                ? await CheckOpenAsync(db, amenityId, start, end)
+                : open;
+        }
 
         public static async Task<FacilityResult> SaveHoursAsync(
             WellnessCenterContext db, int userId, int? amenityId, IReadOnlyList<HoursInput> week)

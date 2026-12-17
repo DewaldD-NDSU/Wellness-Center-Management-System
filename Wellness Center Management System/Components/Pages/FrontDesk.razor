@@ -110,7 +110,7 @@ else if (results.Count > 0)
 		}
 
 		<button class="btn btn-success" disabled="@busy" @onclick="CheckInMemberAsync">Check member in</button>
-		<button class="btn btn-outline-primary" disabled="@busy" @onclick="StartSale">Sell a day pass under this account</button>
+		<button class="btn btn-outline-primary" disabled="@busy" data-focus="sale-panel" @onclick="StartSale">Sell a day pass under this account</button>
 		<button class="btn btn-outline-secondary" disabled="@busy" @onclick="IssueCardAsync">Issue new card</button>
 		<button class="btn btn-outline-secondary" disabled="@busy" @onclick="IssueFobAsync">Issue new key fob</button>
 	</div>
@@ -118,7 +118,7 @@ else if (results.Count > 0)
 
 @if (selling && compliance is not null)
 {
-	<div class="border rounded p-3 mb-4" style="max-width: 800px;">
+	<div id="sale-panel" class="border rounded p-3 mb-4" style="max-width: 800px;">
 		<h2 class="h5">Day pass under @compliance.Member.Name's account (@Price.ToString("C"))</h2>
 		@if (!showCard)
 		{
@@ -165,7 +165,7 @@ else if (results.Count > 0)
 
 @if (payingPass is not null)
 {
-	<div class="border rounded p-3 mb-4" style="max-width: 800px;">
+	<div id="pay-pass-panel" class="border rounded p-3 mb-4" style="max-width: 800px;">
 		<h2 class="h5">Collect payment for @payingPass.GuestName's pass (@payingPass.Amount.ToString("C"))</h2>
 		<CardForm Card="card" Busy="busy" SubmitLabel="@($"Charge {payingPass.Amount:C}")" Submit="PayPassAsync" Cancel="CancelPayPass" />
 	</div>
@@ -203,7 +203,7 @@ else
 						}
 						else if (pass.PassStatus == GuestDayPassStatus.Pending)
 						{
-							<button class="btn btn-sm btn-outline-primary" disabled="@busy" @onclick="() => StartPayPass(pass)">Collect payment</button>
+							<button class="btn btn-sm btn-outline-primary" disabled="@busy" data-focus="pay-pass-panel" @onclick="() => StartPayPass(pass)">Collect payment</button>
 						}
 					</td>
 				</tr>

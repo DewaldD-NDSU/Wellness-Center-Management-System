@@ -15,14 +15,14 @@
 			<p>Manage Wellness Center members and their accounts.</p>
 		</div>
 
-		<button class="add-member-button" @onclick="ShowAddMemberForm">
+		<button class="add-member-button" data-focus="member-form" @onclick="ShowAddMemberForm">
 			+ Add Member
 		</button>
 	</div>
 
 	@if (showMemberForm)
 	{
-		<div class="members-panel add-member-panel">
+		<div id="member-form" class="members-panel add-member-panel">
 			<h3>@(editingMemberId.HasValue ? "Edit Member" : "Add New Member")</h3>
 
 			<div class="form-group">
@@ -121,7 +121,7 @@
 							</td>
 							<td>
 								<div class="member-actions">
-									<button class="edit-button"
+									<button class="edit-button" data-focus="member-form"
 											@onclick="() => ShowEditMemberForm(member)">
 										Edit
 									</button>

@@ -108,7 +108,7 @@ else
 						<td>
 							@if (CanRequestRefund(record))
 							{
-								<button class="btn btn-sm btn-outline-secondary" @onclick="() => StartRefund(record)">Request refund</button>
+								<button class="btn btn-sm btn-outline-secondary" data-focus="refundAmount" @onclick="() => StartRefund(record)">Request refund</button>
 							}
 							else if (pendingTransactions.Contains(record.TransactionId))
 							{

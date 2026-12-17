@@ -168,13 +168,18 @@ else
 						<td>@(a.RequiresWaiver ? "Required" : "No")</td>
 						<td>@(a.Capacity == 0 ? "Unlimited" : a.Capacity.ToString())</td>
 						<td class="text-nowrap">
-							<button class="btn btn-sm btn-outline-primary" @onclick="() => EditAmenity(a)">Edit</button>
+							<button class="btn btn-sm btn-outline-primary" data-focus="aname" @onclick="() => EditAmenity(a)">Edit</button>
 							<button class="btn btn-sm btn-outline-danger" disabled="@busy" @onclick="() => DeleteAmenityAsync(a)">Delete</button>
 						</td>
 					</tr>
 				}
 			</tbody>
 		</table>
+
+		<p class="text-muted small">
+			Classes and staff shifts held in a room named like an amenity (for example "Pool" for the Swimming Pool) follow that amenity's hours,
+			closures and in-service status.
+		</p>
 
 		<div class="card">
 			<div class="card-header">@(editing.AmenityId == 0 ? "New amenity" : $"Edit {editing.Name}")</div>
@@ -206,12 +211,15 @@ else
 }
 
 @code {
+	private static readonly string DefaultOpens = FacilityService.DefaultOpens.ToString(@"hh\:mm");
+	private static readonly string DefaultCloses = FacilityService.DefaultCloses.ToString(@"hh\:mm");
+
 	private sealed class DayRow
 	{
 		public DayOfWeek Day { get; init; }
 		public bool IsClosed { get; set; }
-		public string Opens { get; set; } = "06:00";
-		public string Closes { get; set; } = "22:00";
+		public string Opens { get; set; } = DefaultOpens;
+		public string Closes { get; set; } = DefaultCloses;
 	}
 
 	private bool isLoading = true;
@@ -269,8 +277,8 @@ else
 		{
 			Day = r.Day,
 			IsClosed = r.IsClosed,
-			Opens = r.IsClosed ? "06:00" : r.OpensAt.ToString(@"hh\:mm"),
-			Closes = r.IsClosed ? "22:00" : r.ClosesAt.ToString(@"hh\:mm")
+			Opens = r.IsClosed ? DefaultOpens : r.OpensAt.ToString(@"hh\:mm"),
+			Closes = r.IsClosed ? DefaultCloses : r.ClosesAt.ToString(@"hh\:mm")
 		}).ToList();
 	}
 
