@@ -12,6 +12,6 @@
         void AddDependent(int dependentId);
         void RemoveDependent(int dependentId);
         void UpdateEmergencyContact(string name, string phone);
-        void GetHouseholdRoster();
+        IReadOnlyList<int> GetHouseholdRoster();
     }
 }

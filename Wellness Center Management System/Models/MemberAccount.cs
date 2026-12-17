@@ -24,10 +24,17 @@ namespace Wellness_Center_Management_System.Models
         [DataType(DataType.Date)]
         public DateTime DateOfBirth { get; set; }
 
-        public void RequestCancellation()
+        public override void DeactivateAccount() => MembershipStatus = MemberMembershipStatus.Inactive;
+
+        // Starts a cancellation request for this member's current plan. The caller fills in dates, fees and approval,
+        // then saves it. Load MembershipPlan first so the price on record is the one being cancelled.
+        public MembershipRequest RequestCancellation() => new()
         {
-            // Logic to handle membership cancellation requests, including any necessary notifications or confirmations.
-        }
+            MemberId = UserId,
+            Type = MembershipRequestType.Cancellation,
+            FromPlanId = MembershipPlanId,
+            MonthlyPriceBefore = MembershipPlan is null ? 0m : Services.MembershipPolicy.MonthlyEquivalent(MembershipPlan)
+        };
     }
 
     public enum MemberMembershipStatus

@@ -834,23 +834,12 @@
             }
 
             // A full session puts the participant on its waitlist instead; only confirmed reservations use up capacity.
-            var joinWaitlist = !session.CheckCapacity();
-
             // The reservation and the session's ReservedCount are saved in one transaction so they can't drift apart.
-            var reservation = new Reservation
-            {
-                MemberId = member.UserId,
-                ProgramSessionId = sessionId,
-                ReservationDate = DateTime.UtcNow,
-                Status = joinWaitlist ? ReservationStatus.Waitlisted : ReservationStatus.Confirmed
-            };
+            var reservation = new Reservation { MemberId = member.UserId };
+            reservation.BookSession(session);
+            var joinWaitlist = reservation.Status == ReservationStatus.Waitlisted;
 
             context.Reservations.Add(reservation);
-
-            if (!joinWaitlist)
-            {
-                session.ReservedCount++;
-            }
 
             await context.SaveChangesAsync();
 

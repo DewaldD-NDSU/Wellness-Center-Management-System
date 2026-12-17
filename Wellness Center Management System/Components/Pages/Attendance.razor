@@ -23,7 +23,7 @@ else
 	<p>
 		@if (isAdmin)
 		{
-			<span>As an administrator you can record attendance for every session.</span>
+			<span>As a manager you can record attendance for every session.</span>
 		}
 		else
 		{
@@ -174,7 +174,7 @@ else
 			}
 
 			await using var db = await DbFactory.CreateDbContextAsync();
-			isAdmin = await TrainerBookingService.IsAdminAsync(db, userId);
+			isAdmin = await TrainerBookingService.IsManagerAsync(db, userId);
 
 			var now = DateTime.Now;
 			sessions = await AttendanceService.GetOrganizerSessionsAsync(db, userId, isAdmin, now.AddDays(-30), now.AddDays(7));

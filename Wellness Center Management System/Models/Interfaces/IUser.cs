@@ -11,7 +11,7 @@ namespace Wellness_Center_Management_System.Models.Interfaces
 
         void CreateAccount(string name, string email, string? phone = null, string? accessCardId = null);
         void UpdateProfile(string name, string email, string? phone = null, string? accessCardId = null);
-        void CheckIn();
+        FacilityCheckIn CheckIn(CredentialType credential, string? credentialHint = null, string? note = null, int? staffId = null, string station = "Main entrance");
         void DeactivateAccount();
     }
 }

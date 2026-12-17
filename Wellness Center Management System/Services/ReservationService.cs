@@ -119,8 +119,7 @@ namespace Wellness_Center_Management_System.Services
                 return null;
             }
 
-            next.Status = ReservationStatus.Confirmed;
-            session.ReservedCount++;
+            next.PromoteWaitlist(session);
             return next;
         }
     }

@@ -823,9 +823,35 @@ namespace Wellness_Center_Management_System.Data
             EnsureReferenceData(context);
         }
 
+        // The facility manager runs day-to-day operations without the administrator's account, settings and audit-log access.
+        private static void EnsureManager(WellnessCenterContext context)
+        {
+            if (context.Staff.Any(s => s.Email == "manager@example.com"))
+            {
+                return;
+            }
+
+            var manager = new Staff
+            {
+                Name = "Morgan Ellis",
+                Email = "manager@example.com",
+                Phone = "701-555-0207",
+                AccessCardId = "SEED-MGR-001",
+                CreatedAt = DateTime.UtcNow,
+                UserType = "Staff",
+                Certification = "Recreation Facility Management",
+                Role = RoleCatalog.Manager,
+                Status = StaffStatus.Active
+            };
+            manager.PasswordHash = new PasswordHasher<User>().HashPassword(manager, SeedPassword);
+            context.Staff.Add(manager);
+            context.SaveChanges();
+        }
+
         // Idempotent top-up that runs on every startup, so databases seeded earlier get the newer data too.
         private static void EnsureReferenceData(WellnessCenterContext context)
         {
+            EnsureManager(context);
             EnsureDatesOfBirth(context);
             EnsureYouthPrograms(context);
             EnsureYouthConsentsAndRegistrations(context);

@@ -161,6 +161,24 @@ namespace Wellness_Center_Management_System.Services
                 "/trainer-schedule");
         }
 
+        public static async Task QueueAppointmentRescheduledAsync(
+            WellnessCenterContext db, TrainerAppointment appointment, DateTime previousStart)
+        {
+            var trainer = await UserNameAsync(db, appointment.TrainerId);
+            var member = await UserNameAsync(db, appointment.MemberId);
+            var details = $"{appointment.SessionType} moved from {When(previousStart)} to {When(appointment.DateTime)} ({appointment.DurationMinutes} min)";
+
+            await QueueForMemberAsync(db, appointment.MemberId, NotificationCategory.Appointment,
+                $"Appointment rescheduled: {appointment.SessionType}",
+                $"Your {details} with {trainer}.",
+                "/my-appointments");
+
+            await NotificationService.QueueAsync(db, appointment.TrainerId, NotificationCategory.Appointment,
+                $"Appointment rescheduled: {appointment.SessionType}",
+                $"{member}'s {details}.",
+                "/trainer-schedule");
+        }
+
         public static async Task QueueAppointmentCancelledAsync(
             WellnessCenterContext db, TrainerAppointment appointment, int actingUserId)
         {

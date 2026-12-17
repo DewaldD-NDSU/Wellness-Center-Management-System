@@ -103,7 +103,7 @@ namespace Wellness_Center_Management_System.Services
         private static WaiverState Evaluate(PolicyDocument document, PolicyConsent? latest, DateTime nowUtc, out DateTime? expiresAt)
         {
             expiresAt = null;
-            if (latest?.SignedTimestamp is not DateTime signed)
+            if (latest is null || !latest.VerifyConsent() || latest.SignedTimestamp is not DateTime signed)
             {
                 return WaiverState.Missing;
             }
@@ -118,8 +118,6 @@ namespace Wellness_Center_Management_System.Services
             return expiresAt is DateTime end && end <= nowUtc ? WaiverState.Expired : WaiverState.Current;
         }
 
-        private static string ConsentKey(int memberId, string documentType) => $"{memberId}|{documentType.ToUpperInvariant()}";
-
         // Evaluates every document in effect against each person, using their newest signature of that document.
         private static async Task<Evaluation> EvaluateAsync(WellnessCenterContext db, List<int> memberIds)
         {
@@ -131,13 +129,10 @@ namespace Wellness_Center_Management_System.Services
                 .OrderBy(d => d.DocumentType)
                 .ToListAsync();
 
-            var consents = await db.PolicyConsents.AsNoTracking()
+            var consents = (await db.PolicyConsents.AsNoTracking()
                 .Where(c => memberIds.Contains(c.MemberId) && c.SignedTimestamp != null)
-                .ToListAsync();
-
-            var latest = consents
-                .GroupBy(c => ConsentKey(c.MemberId, c.DocumentType))
-                .ToDictionary(g => g.Key, g => g.OrderByDescending(c => c.SignedTimestamp).ThenByDescending(c => c.ConsentId).First());
+                .ToListAsync())
+                .ToLookup(c => c.MemberId);
 
             var now = DateTime.UtcNow;
             var byMember = new Dictionary<int, List<RequirementStatus>>();
@@ -147,7 +142,8 @@ namespace Wellness_Center_Management_System.Services
                 var list = new List<RequirementStatus>();
                 foreach (var document in documents.Where(d => Applies(d.Audience, isDependent)))
                 {
-                    latest.TryGetValue(ConsentKey(member.UserId, document.DocumentType), out var consent);
+                    var consent = new PolicyConsent { MemberId = member.UserId, DocumentType = document.DocumentType }
+                        .GetActiveWaiver(consents[member.UserId]);
                     var state = Evaluate(document, consent, now, out var expiresAt);
                     list.Add(new RequirementStatus(document, consent, state, expiresAt));
                 }
@@ -266,18 +262,17 @@ namespace Wellness_Center_Management_System.Services
             }
 
             var signedAt = DateTime.UtcNow;
-            db.PolicyConsents.Add(new PolicyConsent
+            var newConsent = new PolicyConsent
             {
                 MemberId = subjectId,
                 DocumentType = document.DocumentType,
                 Version = document.Version,
-                PolicyDocumentId = document.DocumentId,
-                SignedByUserId = actingUserId,
-                SignatureName = name,
-                SignedTimestamp = signedAt,
-                ExpiresAt = document.ValidMonths is int months ? signedAt.AddMonths(months) : null,
-                DigitalSignatureToken = ComputeToken(document, subjectId, actingUserId, name, signedAt)
-            });
+                PolicyDocumentId = document.DocumentId
+            };
+            newConsent.RecordSignature(
+                actingUserId, name, ComputeToken(document, subjectId, actingUserId, name, signedAt), signedAt,
+                document.ValidMonths is int months ? signedAt.AddMonths(months) : null);
+            db.PolicyConsents.Add(newConsent);
             await db.SaveChangesAsync();
 
             var verb = document.Kind == PolicyKind.Waiver ? "signed" : "acknowledged";
@@ -307,15 +302,13 @@ namespace Wellness_Center_Management_System.Services
                 MemberId = memberId,
                 DocumentType = documentType,
                 Version = document?.Version ?? fallbackVersion,
-                PolicyDocumentId = document?.DocumentId,
-                SignedByUserId = signedById,
-                SignatureName = BillingService.Truncate(signatureName, 100),
-                SignedTimestamp = signedAt,
-                ExpiresAt = document?.ValidMonths is int months ? signedAt.AddMonths(months) : null,
-                DigitalSignatureToken = document is null
-                    ? $"web-{Guid.NewGuid():N}"
-                    : ComputeToken(document, memberId, signedById, signatureName, signedAt)
+                PolicyDocumentId = document?.DocumentId
             };
+            consent.RecordSignature(
+                signedById, BillingService.Truncate(signatureName, 100),
+                document is null ? $"web-{Guid.NewGuid():N}" : ComputeToken(document, memberId, signedById, signatureName, signedAt),
+                signedAt,
+                document?.ValidMonths is int months ? signedAt.AddMonths(months) : null);
             db.PolicyConsents.Add(consent);
             return consent;
         }

@@ -373,13 +373,7 @@ namespace Wellness_Center_Management_System.Services
             }
 
             var member = await db.Members.AsNoTracking().Include(m => m.MembershipPlan).FirstAsync(m => m.UserId == memberId);
-            return await SubmitAsync(db, new MembershipRequest
-            {
-                MemberId = memberId,
-                Type = MembershipRequestType.Cancellation,
-                FromPlanId = member.MembershipPlanId,
-                MonthlyPriceBefore = member.MembershipPlan is null ? 0m : MembershipPolicy.MonthlyEquivalent(member.MembershipPlan)
-            }, assessment, reason);
+            return await SubmitAsync(db, member.RequestCancellation(), assessment, reason);
         }
 
         public static async Task<MembershipResult> RequestPlanChangeAsync(
@@ -748,7 +742,7 @@ namespace Wellness_Center_Management_System.Services
                 other.ResultNote = "Withdrawn because the membership was cancelled.";
             }
 
-            member.MembershipStatus = MemberMembershipStatus.Inactive;
+            member.DeactivateAccount();
             foreach (var schedule in schedules)
             {
                 schedule.Status = BillingScheduleStatus.Cancelled;

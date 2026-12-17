@@ -148,7 +148,7 @@ namespace Wellness_Center_Management_System.Services
             }
 
             // Staff open and close the building, so the posted hours don't stop them.
-            await RecordAsync(db, type, true, staff.UserId, null, hint, open.Open ? null : "Staff entry outside public hours.", null, station);
+            await RecordGrantedAsync(db, staff, type, hint, open.Open ? null : "Staff entry outside public hours.", null, station);
             return new CheckInResult(true, $"Welcome, {FirstName(staff.Name)}", "Staff entry recorded.", Array.Empty<string>());
         }
 
@@ -249,7 +249,7 @@ namespace Wellness_Center_Management_System.Services
                 return new CheckInResult(true, $"Welcome, {first}", "You're already checked in.", Array.Empty<string>(), Repeat: true);
             }
 
-            await RecordAsync(db, type, true, member.UserId, null, hint, null, staffId, station);
+            await RecordGrantedAsync(db, member, type, hint, null, staffId, station);
             return new CheckInResult(true, $"Welcome, {first}", "Check-in recorded.", Array.Empty<string>());
         }
 
@@ -327,7 +327,7 @@ namespace Wellness_Center_Management_System.Services
             {
                 await AuditService.LogAsync(AuditCategory.Security, AuditActions.AccessDenied,
                     "Blocked attempt to check someone in at the front desk (front-desk staff only).", AuditSeverity.Warning, succeeded: false);
-                return Deny("Not allowed", "Only front-desk staff and administrators can check people in.");
+                return Deny("Not allowed", "Only front-desk staff and managers can check people in.");
             }
 
             if (!idVerified)
@@ -350,7 +350,7 @@ namespace Wellness_Center_Management_System.Services
             {
                 await AuditService.LogAsync(AuditCategory.Security, AuditActions.AccessDenied,
                     "Blocked attempt to check a guest in at the front desk (front-desk staff only).", AuditSeverity.Warning, succeeded: false);
-                return Deny("Not allowed", "Only front-desk staff and administrators can check people in.");
+                return Deny("Not allowed", "Only front-desk staff and managers can check people in.");
             }
 
             if (!idVerified)
@@ -380,7 +380,7 @@ namespace Wellness_Center_Management_System.Services
             {
                 await AuditService.LogAsync(AuditCategory.Security, AuditActions.AccessDenied,
                     "Blocked attempt to issue an access credential (front-desk staff only).", AuditSeverity.Warning, succeeded: false);
-                return new FacilityResult(false, "Only front-desk staff and administrators can issue cards and key fobs.");
+                return new FacilityResult(false, "Only front-desk staff and managers can issue cards and key fobs.");
             }
 
             var member = await db.Members.FirstOrDefaultAsync(m => m.UserId == memberId);
@@ -491,6 +491,13 @@ namespace Wellness_Center_Management_System.Services
             return db.FacilityCheckIns.AsNoTracking().AnyAsync(c =>
                 c.Granted && c.Timestamp >= since
                 && ((userId != null && c.UserId == userId) || (passId != null && c.GuestDayPassId == passId)));
+        }
+
+        private static async Task RecordGrantedAsync(
+            WellnessCenterContext db, User user, CredentialType type, string? hint, string? note, int? staffId, string station)
+        {
+            db.FacilityCheckIns.Add(user.CheckIn(type, hint, note, staffId, station));
+            await db.SaveChangesAsync();
         }
 
         private static async Task RecordAsync(

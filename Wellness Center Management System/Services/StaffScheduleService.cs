@@ -254,6 +254,12 @@ namespace Wellness_Center_Management_System.Services
                 verb = "assigned";
             }
 
+            // Moving a shift for the same person goes through the shift's own check that it is the one being changed.
+            if (input.ScheduleId is not null && shift.StaffId == input.StaffId)
+            {
+                shift.UpdateAvailability(input.StaffId, input.Start, input.End, new StaffSchedule.DateRange(shift.ShiftStart, shift.ShiftEnd));
+            }
+
             shift.AssignShift(input.StaffId, input.Start, input.End, input.Role.Trim(), input.Zone.Trim());
             shift.Notes = string.IsNullOrWhiteSpace(input.Notes) ? null : input.Notes.Trim();
 
@@ -333,7 +339,7 @@ namespace Wellness_Center_Management_System.Services
                 var conflicts = new List<string>();
                 var warnings = new List<string>();
 
-                foreach (var other in allForPeople.Where(o => o.ScheduleId != shift.ScheduleId && o.ShiftStart < shift.ShiftEnd && o.ShiftEnd > shift.ShiftStart))
+                foreach (var other in shift.DetectConflicts(allForPeople))
                 {
                     conflicts.Add($"Overlaps another shift: {other.AssignedRole}, {Span(other.ShiftStart, other.ShiftEnd)}.");
                 }
@@ -345,7 +351,7 @@ namespace Wellness_Center_Management_System.Services
 
                 if (requirements.TryGetValue(shift.AssignedRole, out var needs) && person is not null)
                 {
-                    var gaps = Gaps(needs, held[person.UserId], shift.ShiftStart);
+                    var gaps = shift.VerifyCertifications(needs, held[person.UserId]);
                     if (gaps.Count > 0)
                     {
                         warnings.Add($"Missing certification: {string.Join(", ", gaps)}.");

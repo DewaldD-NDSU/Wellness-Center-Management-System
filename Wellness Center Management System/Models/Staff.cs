@@ -26,13 +26,13 @@ namespace Wellness_Center_Management_System.Models
         [System.ComponentModel.DataAnnotations.Schema.NotMapped]
         public bool IsTrainer => Role.Contains("Trainer", StringComparison.OrdinalIgnoreCase);
 
-        public void UpdateCertification(string certification) => Certification = certification;
-
+        public void UpdateCertification(string? certification) => Certification = certification;
 
         public void UpdateRole(string role) => Role = role;
 
         public void DeactivateStaff() => Status = StaffStatus.Inactive;
 
+        public override void DeactivateAccount() => DeactivateStaff();
     }
 
     public enum StaffStatus

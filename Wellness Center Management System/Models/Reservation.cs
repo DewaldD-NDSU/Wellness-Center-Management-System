@@ -21,16 +21,40 @@ namespace Wellness_Center_Management_System.Models
         [Required]
         public ReservationStatus Status { get; set; } = ReservationStatus.Confirmed;
 
-        public void BookSession()
+        // Takes a spot when the session has one (and counts it), otherwise joins the waitlist, which never counts toward capacity.
+        public void BookSession(ProgramSession session)
         {
-            // Logic to book a session for the member, ensuring that the session is available and not overbooked.
+            ArgumentNullException.ThrowIfNull(session);
+
+            ProgramSessionId = session.SessionId;
+            ReservationDate = DateTime.UtcNow;
+
+            if (session.CheckCapacity())
+            {
+                Status = ReservationStatus.Confirmed;
+                session.ReservedCount++;
+            }
+            else
+            {
+                Status = ReservationStatus.Waitlisted;
+            }
         }
 
-        public void CancelReservation() => Status = ReservationStatus.Cancelled;    
+        public void CancelReservation() => Status = ReservationStatus.Cancelled;
 
-        public void PromoteWaitlist()
+        // Moves a waitlisted reservation into a freed spot. Returns false when it isn't waitlisted or the session is still full.
+        public bool PromoteWaitlist(ProgramSession session)
         {
-            // Logic to promote a waitlisted member to a confirmed reservation if a spot becomes available.
+            ArgumentNullException.ThrowIfNull(session);
+
+            if (Status != ReservationStatus.Waitlisted || !session.CheckCapacity())
+            {
+                return false;
+            }
+
+            Status = ReservationStatus.Confirmed;
+            session.ReservedCount++;
+            return true;
         }
     }
 

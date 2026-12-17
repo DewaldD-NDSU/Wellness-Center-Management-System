@@ -44,8 +44,8 @@ namespace Wellness_Center_Management_System.Models
         public string? ResolutionNotes { get; set; }
 
         //Constructor to initialize a new maintenance ticket with required properties.
-        public void CreateTicket(int EquipmentId, int ReportedByStaffId, string Location, string IssueDescription, 
-            int assignedTechnicianId, MaintenancePriority Priority, MaintenanceTicketStatus Status, DateTime DateReported)
+        public void CreateTicket(int? EquipmentId, int ReportedByStaffId, string Location, string IssueDescription, 
+            int? assignedTechnicianId, MaintenancePriority Priority, MaintenanceTicketStatus Status, DateTime DateReported)
         {
             this.EquipmentId = EquipmentId;
             this.ReportedByStaffId = ReportedByStaffId;

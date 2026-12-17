@@ -114,7 +114,7 @@
 						<tr>
 							<td>@member.Id</td>
 							<td>@member.Name</td>
-							<td>@member.Email</td>
+							<td>@AccountEmail.Display(member.Email)</td>
 							<td>@member.Membership</td>
 							<td>
 								<span class="member-status @(member.Status == "Active" ? "active" : "inactive")">
@@ -248,8 +248,7 @@
 
 				if (existingMember != null)
 				{
-					existingMember.Name = name;
-					existingMember.Email = email;
+					existingMember.UpdateProfile(name, email, existingMember.Phone, existingMember.AccessCardId);
 					existingMember.MembershipPlanId = formMember.MembershipPlanId;
 					existingMember.MembershipStatus = formMember.Status;
 				}
@@ -257,15 +256,14 @@
 			else
 			{
 				// Members added here have no password hash, so they can't log in until one is set.
-				db.Members.Add(new Member
+				var newMember = new Member
 				{
-					Name = name,
-					Email = email,
-					CreatedAt = DateTime.UtcNow,
 					UserType = "Member",
 					MembershipPlanId = formMember.MembershipPlanId,
 					MembershipStatus = formMember.Status
-				});
+				};
+				newMember.CreateAccount(name, email);
+				db.Members.Add(newMember);
 			}
 
 			await db.SaveChangesAsync();
@@ -290,6 +288,17 @@
 		{
 			try
 			{
+				// A dependent also comes off its household's list so the household doesn't keep pointing at a deleted account.
+				if (member.LinkedHouseholdId is int householdId)
+				{
+					var household = await db.Households.FirstOrDefaultAsync(h => h.HouseholdId == householdId);
+					if (household != null && household.PrimaryGuardianId != member.UserId)
+					{
+						household.DependentMemberIds = new List<int>(household.DependentMemberIds);
+						household.RemoveDependent(member.UserId);
+					}
+				}
+
 				db.Members.Remove(member);
 				await db.SaveChangesAsync();
 				errorMessage = "";

@@ -61,12 +61,12 @@ namespace Wellness_Center_Management_System.Services
             {
                 if (!await BillingAccess.IsBillingStaffAsync(db, actingUserId))
                 {
-                    return new AdjustmentResult(AdjustmentOutcome.NotAllowed, "Only front-desk staff and administrators can request adjustments.");
+                    return new AdjustmentResult(AdjustmentOutcome.NotAllowed, "Only front-desk staff and managers can request adjustments.");
                 }
 
                 requesterName = staff.Name;
                 requesterRole = staff.Role;
-                isManager = staff.Role == "Administrator";
+                isManager = RoleCatalog.IsManagerLevel(staff.Role);
             }
             else
             {
@@ -201,10 +201,9 @@ namespace Wellness_Center_Management_System.Services
                     }
 
                     adjustment.GatewayReference = refund.Reference;
-                    record.RefundedAmount += adjustment.Amount;
-                    if (record.RefundedAmount >= record.NetAmount)
+                    record.RefundTransaction(adjustment.Amount);
+                    if (record.PaymentStatus == BillingPaymentStatus.Refunded)
                     {
-                        record.PaymentStatus = BillingPaymentStatus.Refunded;
                         if (record.GuestDayPassId is int refundedPassId)
                         {
                             await GuestPassService.CancelAsync(db, refundedPassId, BillingPaymentStatus.Refunded);
@@ -214,10 +213,9 @@ namespace Wellness_Center_Management_System.Services
                     break;
 
                 case AdjustmentType.Credit:
-                    record.AdjustedAmount -= adjustment.Amount;
-                    if (record.NetAmount <= 0)
+                    record.ApplyAdjustment(-adjustment.Amount);
+                    if (record.PaymentStatus == BillingPaymentStatus.Waived)
                     {
-                        record.PaymentStatus = BillingPaymentStatus.Waived;
                         if (record.GuestDayPassId is int waivedPassId)
                         {
                             await GuestPassService.MarkPaidAsync(db, waivedPassId, BillingPaymentStatus.Waived);
@@ -227,7 +225,7 @@ namespace Wellness_Center_Management_System.Services
                     break;
 
                 default:
-                    record.AdjustedAmount += adjustment.Amount;
+                    record.ApplyAdjustment(adjustment.Amount);
                     break;
             }
 

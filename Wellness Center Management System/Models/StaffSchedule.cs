@@ -1,10 +1,11 @@
 using System.ComponentModel.DataAnnotations;
 using Wellness_Center_Management_System.Models.Interfaces;
+using Wellness_Center_Management_System.Services;
 
 namespace Wellness_Center_Management_System.Models
 {
-	// One shift for one staff member. Times are local, like class sessions. Conflict and certification checks need the
-	// database, so they live in StaffScheduleService; the methods here only change this shift.
+	// One shift for one staff member. Times are local, like class sessions. The checks here only look at the shifts and
+	// certifications they are handed; StaffScheduleService loads those from the database.
 	public class StaffSchedule : IStaffSchedule
 	{
 		[Key]
@@ -56,13 +57,13 @@ namespace Wellness_Center_Management_System.Models
 			ShiftEnd = shiftEnd;
 		}
 
-		// Both checks need other rows, so StaffScheduleService does them.
-		public void VerifyCertifications()
-		{
-		}
+		// The other shifts of the same person that overlap this one in time.
+		public List<StaffSchedule> DetectConflicts(IEnumerable<StaffSchedule> others) =>
+			others.Where(o => o.StaffId == StaffId && !ReferenceEquals(o, this) && (o.ScheduleId == 0 || o.ScheduleId != ScheduleId)
+				&& o.ShiftStart < ShiftEnd && o.ShiftEnd > ShiftStart).ToList();
 
-		public void DetectConflicts()
-		{
-		}
+		// The certifications this shift's role requires that the person doesn't hold (or that have expired) on the day of the shift.
+		public IReadOnlyList<string> VerifyCertifications(IEnumerable<string> required, IEnumerable<HeldCertification> held) =>
+			StaffScheduleService.Gaps(required, held, ShiftStart);
 	}
 }

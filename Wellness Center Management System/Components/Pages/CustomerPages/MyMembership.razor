@@ -188,7 +188,14 @@ else if (overview is not null)
 										}
 									</td>
 									<td>@(plan.MinimumCommitmentMonths == 0 ? "None" : $"{plan.MinimumCommitmentMonths} months")</td>
-									<td><small>@string.Join(", ", plan.IncludedBenefits)</small></td>
+									<td>
+										<small>
+											@foreach (var benefit in plan.IncludedBenefits)
+											{
+												<span class="d-block">@benefit @if (!isCurrent && !overview.Plan.CheckEntitlement(benefit)) { <span class="badge bg-success">not in your plan</span> }</span>
+											}
+										</small>
+									</td>
 								</tr>
 							}
 						</tbody>

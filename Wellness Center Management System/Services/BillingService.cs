@@ -48,15 +48,15 @@ namespace Wellness_Center_Management_System.Services
     // Who may see and change financial records. Decided on the server from the signed-in account, never from the browser.
     public static class BillingAccess
     {
-        // A manager is an administrator: the only role that can approve adjustments and run recurring billing.
+        // A manager (or the administrator) is the only role that can approve adjustments and run recurring billing.
         public static Task<bool> IsManagerAsync(WellnessCenterContext db, int userId) =>
-            TrainerBookingService.IsAdminAsync(db, userId);
+            TrainerBookingService.IsManagerAsync(db, userId);
 
-        // Front-desk staff and administrators can take payments and raise refund or adjustment requests.
+        // Front-desk staff and managers can take payments and raise refund or adjustment requests.
         public static Task<bool> IsBillingStaffAsync(WellnessCenterContext db, int userId) =>
             db.Staff.AnyAsync(s => s.UserId == userId
                 && s.Status != StaffStatus.Inactive
-                && (s.Role == "Administrator" || s.Role.Contains("Front Desk")));
+                && (s.Role == RoleCatalog.Administrator || s.Role == RoleCatalog.Manager || s.Role.Contains("Front Desk")));
 
         // The member whose billing the signed-in account may see: a member's own, or the guardian's for a household login.
         public static async Task<int?> ResolveOwnerAsync(WellnessCenterContext db, int userId)
@@ -298,7 +298,7 @@ namespace Wellness_Center_Management_System.Services
         {
             if (!await BillingAccess.IsBillingStaffAsync(db, actingStaffId))
             {
-                return new PaymentResult(PaymentOutcome.NotAllowed, null, "Only front-desk staff and administrators can take payments.");
+                return new PaymentResult(PaymentOutcome.NotAllowed, null, "Only front-desk staff and managers can take payments.");
             }
 
             var (quote, error) = await QuoteAsync(db, memberId, source);
@@ -360,12 +360,7 @@ namespace Wellness_Center_Management_System.Services
 
             if (charge.Success)
             {
-                record.PaymentStatus = BillingPaymentStatus.Paid;
-                record.PaymentToken = charge.Reference!;
-                record.ReceiptUrl = $"/receipts/{record.TransactionId}";
-                record.FailureReason = null;
-                record.AlertAcknowledgedAt = null;
-                record.AlertAcknowledgedByStaffId = null;
+                record.ProcessPayment(true, charge.Reference, null);
 
                 // A paid guest-pass fee turns the pass on in the same save as the payment.
                 if (record.GuestDayPassId is int guestPassId)
@@ -375,11 +370,8 @@ namespace Wellness_Center_Management_System.Services
             }
             else
             {
-                record.PaymentStatus = BillingPaymentStatus.Failed;
-                record.FailureReason = Truncate(charge.FailureReason ?? "The payment was declined.", 200);
                 // A new failure raises a fresh alert, even on a charge that failed before.
-                record.AlertAcknowledgedAt = null;
-                record.AlertAcknowledgedByStaffId = null;
+                record.ProcessPayment(false, null, Truncate(charge.FailureReason ?? "The payment was declined.", 200));
             }
 
             if (schedule is not null)

@@ -1,305 +1,204 @@
-﻿
+@using System.Security.Claims
+
 <div class="top-row ps-3 navbar navbar-dark">
-    <div class="container-fluid">
-        <a class="navbar-brand" href="">
-            Wellness Center Management System
-        </a>
-    </div>
+	<div class="container-fluid">
+		<a class="navbar-brand" href="">
+			Wellness Center Management System
+		</a>
+	</div>
 </div>
 
 <input type="checkbox" title="Navigation menu" class="navbar-toggler" />
 
 <div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
-    <nav class="nav flex-column">
+	<nav class="nav flex-column">
 
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
-                <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span>
-                Home
-            </NavLink>
-        </div>
+		@* Dashboard: the first thing everyone sees *@
+		<div class="nav-heading">General</div>
+		@Link("", "bi-house-door-fill-nav-menu", "Home", exact: true)
+		<AuthorizeView>
+			<Authorized Context="auth">
+				@{
+					var user = auth.User;
+					var isCustomer = user.IsInRole("Member") || user.IsInRole("HouseholdAccount");
+					var isMember = user.IsInRole("Member");
+					var isStaff = user.IsInRole("Staff");
+					var showFrontDesk = Can(user, Permissions.ProcessCheckIn);
+					var showMoney = Can(user, Permissions.ProcessPayments) || Can(user, Permissions.ManageBilling);
+					var showAttendance = Can(user, Permissions.RecordAttendance);
+					var showTrainerSchedule = Can(user, Permissions.ManageAvailability) || user.IsInRole("Manager");
+					var showMembersGroup = Can(user, Permissions.ManageMembers) || Can(user, Permissions.ManageSchedules)
+						|| Can(user, Permissions.ManageEquipment) || Can(user, Permissions.ManageBilling);
+					var showCatalogGroup = Can(user, Permissions.ManagePricing) || Can(user, Permissions.ManagePolicies);
+					var showCommsGroup = Can(user, Permissions.SendAnnouncements) || Can(user, Permissions.ViewReports);
+					var showSystemGroup = Can(user, Permissions.ManageUsers) || Can(user, Permissions.ManageSettings)
+						|| Can(user, Permissions.ViewAuditLog);
+				}
 
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="classes">
-                <span class="bi bi-calendar-event" aria-hidden="true"></span>
-                Classes & Programs
-            </NavLink>
-        </div>
+				@if (isCustomer)
+				{
+					@Link("customer-portal", "bi-person-circle", "Customer Portal")
+					@Link("notifications", "bi-bell", "Notifications")
+					@Link("policies", "bi-file-earmark-check", "Waivers & Policies")
+					@Link("amenities", "bi-clock", "Hours & Amenities")
+					<div class="nav-heading">Activities</div>
+					@Link("classes", "bi-calendar-event", "Classes & Programs")
+					@Link("my-reservations", "bi-calendar-check", "My Reservations")
+					@Link("trainers", "bi-person-workspace", "Trainers")
+					@if (isMember)
+					{
+						@Link("my-appointments", "bi-calendar-check", "My Appointments")
+					}
+					@Link("my-attendance", "bi-clipboard-check", "My Attendance")
 
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="my-reservations">
-                <span class="bi bi-calendar-check" aria-hidden="true"></span>
-                My Reservations
-            </NavLink>
-        </div>
+					<div class="nav-heading">Membership & Billing</div>
+					@if (isMember)
+					{
+						@Link("my-membership", "bi-person-vcard", "My Membership")
+					}
+					@Link("billing", "bi-receipt", "Billing History")
+					@Link("my-household", "bi-house-heart", "My Household")
+					@Link("available-memberships", "bi-card-list", "Available Memberships")
+					@if (isMember)
+					{
+						@Link("select-membership", "bi-person-check", "Select Membership")
+					}
 
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="trainers">
-                <span class="bi bi-person-workspace" aria-hidden="true"></span>
-                Trainers
-            </NavLink>
-        </div>
+					<div class="nav-heading">Visiting</div>
+					@if (isMember)
+					{
+						@Link("my-access", "bi-qr-code", "My Access")
+					}
+					@Link("entrance", "bi-box-arrow-in-right", "Entrance Reader")
+					@Link("guest-registration", "bi-ticket-perforated", "Guest Day Pass")
+				}
 
-        <AuthorizeView Roles="Member">
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="my-appointments">
-                    <span class="bi bi-calendar-check" aria-hidden="true"></span>
-                    My Appointments
-                </NavLink>
-            </div>
+				@if (isStaff)
+				{
+					@if (showFrontDesk || showMoney)
+					{
+						<div class="nav-heading">Front Desk</div>
+						@if (showFrontDesk)
+						{
+							@Link("front-desk", "bi-door-open", "Front Desk")
+							@Link("guest-registration", "bi-ticket-perforated", "Guest Day Pass")
+							@Link("entrance", "bi-box-arrow-in-right", "Entrance Reader")
+						}
+						@if (Can(user, Permissions.ProcessPayments))
+						{
+							@Link("payments", "bi-credit-card", "Process Payments")
+						}
+						@if (showMoney)
+						{
+							@Link("billing-adjustments", "bi-cash-coin", "Refunds & Adjustments")
+						}
+					}
 
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="my-attendance">
-                    <span class="bi bi-clipboard-check" aria-hidden="true"></span>
-                    My Attendance
-                </NavLink>
-            </div>
-        </AuthorizeView>
+					<div class="nav-heading">My Work</div>
+					@if (showAttendance)
+					{
+						@Link("attendance", "bi-clipboard-check", "Attendance")
+					}
+					@if (showTrainerSchedule)
+					{
+						@Link("trainer-schedule", "bi-calendar-plus", "Trainer Schedule")
+					}
+					@Link("staff-schedule", "bi-calendar-week", "Staff Schedule")
+					@Link("maintenance", "bi-tools", "Maintenance")
+				}
 
-        <AuthorizeView Roles="Member">
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="my-membership">
-                    <span class="bi bi-person-vcard" aria-hidden="true"></span>
-                    My Membership
-                </NavLink>
-            </div>
-        </AuthorizeView>
+				@if (showMembersGroup)
+				{
+					<div class="nav-heading">Operations</div>
+					@if (Can(user, Permissions.ManageMembers))
+					{
+						@Link("members", "bi-person-lines-fill", "Members")
+						@Link("membership-requests", "bi-person-check", "Membership Requests")
+					}
+					@if (Can(user, Permissions.ManageSchedules))
+					{
+						@Link("schedule-manager", "bi-calendar-plus", "Schedule Manager")
+					}
+					@if (Can(user, Permissions.ManageEquipment))
+					{
+						@Link("equipment", "bi-wrench-adjustable", "Equipment")
+					}
+					@if (Can(user, Permissions.ManageBilling))
+					{
+						@Link("billing-manager", "bi-arrow-repeat", "Recurring Billing")
+					}
+				}
 
-        <AuthorizeView Roles="Member">
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="my-access">
-                    <span class="bi bi-qr-code" aria-hidden="true"></span>
-                    My Access
-                </NavLink>
-            </div>
-        </AuthorizeView>
+				@if (showCatalogGroup)
+				{
+					<div class="nav-heading">Plans & Policies</div>
+					@if (Can(user, Permissions.ManagePricing))
+					{
+						@Link("memberships", "bi-credit-card-2-front", "Membership Plans")
+						@Link("services", "bi-grid", "Services")
+					}
+					@if (Can(user, Permissions.ManagePolicies))
+					{
+						@Link("policy-manager", "bi-journal-check", "Policy Manager")
+					}
+				}
 
-        <AuthorizeView Roles="Member,HouseholdAccount">
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="billing">
-                    <span class="bi bi-receipt" aria-hidden="true"></span>
-                    Billing History
-                </NavLink>
-            </div>
-        </AuthorizeView>
+				@if (showCommsGroup)
+				{
+					<div class="nav-heading">Reports & Messaging</div>
+					@if (Can(user, Permissions.ViewReports))
+					{
+						@Link("reports", "bi-bar-chart", "Reports")
+					}
+					@if (Can(user, Permissions.SendAnnouncements))
+					{
+						@Link("announcements", "bi-megaphone", "Announcements")
+						@Link("delivery-log", "bi-send-check", "Delivery Log")
+					}
+				}
 
-        <AuthorizeView Roles="Staff">
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="front-desk">
-                    <span class="bi bi-door-open" aria-hidden="true"></span>
-                    Front Desk
-                </NavLink>
-            </div>
+				@if (showSystemGroup)
+				{
+					<div class="nav-heading">Administration</div>
+					@if (Can(user, Permissions.ManageUsers))
+					{
+						@Link("user-admin", "bi-people", "Users & Roles")
+					}
+					@if (Can(user, Permissions.ManageSettings))
+					{
+						@Link("facility-settings", "bi-sliders", "Facility Settings")
+					}
+					@if (Can(user, Permissions.ViewAuditLog))
+					{
+						@Link("audit-log", "bi-shield-check", "Audit Log")
+					}
+				}
+				
+			</Authorized>
 
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="payments">
-                    <span class="bi bi-credit-card" aria-hidden="true"></span>
-                    Process Payments
-                </NavLink>
-            </div>
-        </AuthorizeView>
+			<NotAuthorized>
+				<div class="nav-heading">Visit Us</div>
+				@Link("amenities", "bi-clock", "Hours & Amenities")
+				@Link("available-memberships", "bi-card-list", "Available Memberships")
+				@Link("guest-registration", "bi-ticket-perforated", "Guest Day Pass")
+				@Link("entrance", "bi-box-arrow-in-right", "Entrance Reader")
+			</NotAuthorized>
+		</AuthorizeView>
 
-        <AuthorizeView>
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="notifications">
-                    <span class="bi bi-bell" aria-hidden="true"></span>
-                    Notifications
-                </NavLink>
-            </div>
-        </AuthorizeView>
-
-        <AuthorizeView Roles="Member,Staff">
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="policies">
-                    <span class="bi bi-file-earmark-check" aria-hidden="true"></span>
-                    Waivers & Policies
-                </NavLink>
-            </div>
-        </AuthorizeView>
-
-        <AuthorizeView Roles="Admin">
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="policy-manager">
-                    <span class="bi bi-journal-check" aria-hidden="true"></span>
-                    Policy Manager
-                </NavLink>
-            </div>
-
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="billing-manager">
-                    <span class="bi bi-arrow-repeat" aria-hidden="true"></span>
-                    Recurring Billing
-                </NavLink>
-            </div>
-
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="billing-adjustments">
-                    <span class="bi bi-cash-coin" aria-hidden="true"></span>
-                    Refunds & Adjustments
-                </NavLink>
-            </div>
-
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="membership-requests">
-                    <span class="bi bi-person-check" aria-hidden="true"></span>
-                    Membership Requests
-                </NavLink>
-            </div>
-
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="equipment">
-                    <span class="bi bi-wrench-adjustable" aria-hidden="true"></span>
-                    Equipment
-                </NavLink>
-            </div>
-
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="announcements">
-                    <span class="bi bi-megaphone" aria-hidden="true"></span>
-                    Announcements
-                </NavLink>
-            </div>
-
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="delivery-log">
-                    <span class="bi bi-send-check" aria-hidden="true"></span>
-                    Delivery Log
-                </NavLink>
-            </div>
-        </AuthorizeView>
-
-        <AuthorizeView Roles="Staff">
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="attendance">
-                    <span class="bi bi-clipboard-check" aria-hidden="true"></span>
-                    Attendance
-                </NavLink>
-            </div>
-        </AuthorizeView>
-
-        <AuthorizeView Roles="Staff">
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="trainer-schedule">
-                    <span class="bi bi-calendar-plus" aria-hidden="true"></span>
-                    Trainer Schedule
-                </NavLink>
-            </div>
-        </AuthorizeView>
-
-        <AuthorizeView Roles="Staff">
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="staff-schedule">
-                    <span class="bi bi-calendar-week" aria-hidden="true"></span>
-                    Staff Schedule
-                </NavLink>
-            </div>
-        </AuthorizeView>
-
-        <AuthorizeView Roles="Admin">
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="reports">
-                    <span class="bi bi-bar-chart" aria-hidden="true"></span>
-                    Reports
-                </NavLink>
-            </div>
-        </AuthorizeView>
-
-        <AuthorizeView Roles="Staff">
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="maintenance">
-                    <span class="bi bi-tools" aria-hidden="true"></span>
-                    Maintenance
-                </NavLink>
-            </div>
-        </AuthorizeView>
-
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="customer-portal">
-                <span class="bi bi-person-circle" aria-hidden="true"></span>
-                Customer Portal
-            </NavLink>
-        </div>
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="available-memberships">
-                <span class="bi bi-card-list" aria-hidden="true"></span>
-                Available Memberships
-            </NavLink>
-        </div>
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="select-membership">
-                <span class="bi bi-person-check" aria-hidden="true"></span>
-                Select Membership
-            </NavLink>
-        </div>
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="entrance">
-                <span class="bi bi-box-arrow-in-right" aria-hidden="true"></span>
-                Entrance Reader
-            </NavLink>
-        </div>
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="guest-registration">
-                <span class="bi bi-ticket-perforated" aria-hidden="true"></span>
-                Guest Day Pass
-            </NavLink>
-        </div>
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="amenities">
-                <span class="bi bi-clock" aria-hidden="true"></span>
-                Hours & Amenities
-            </NavLink>
-        </div>
-
-        <AuthorizeView Roles="Admin">
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="user-admin">
-                    <span class="bi bi-people" aria-hidden="true"></span>
-                    Users & Roles
-                </NavLink>
-            </div>
-
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="facility-settings">
-                    <span class="bi bi-sliders" aria-hidden="true"></span>
-                    Facility Settings
-                </NavLink>
-            </div>
-
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="audit-log">
-                    <span class="bi bi-shield-check" aria-hidden="true"></span>
-                    Audit Log
-                </NavLink>
-            </div>
-
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="members">
-                    <span class="bi bi-person-lines-fill" aria-hidden="true"></span>
-                    Members
-                </NavLink>
-            </div>
-
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="memberships">
-                    <span class="bi bi-credit-card-2-front" aria-hidden="true"></span>
-                    Membership Plans
-                </NavLink>
-            </div>
-
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="services">
-                    <span class="bi bi-grid" aria-hidden="true"></span>
-                    Services
-                </NavLink>
-            </div>
-
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="schedule-manager">
-                    <span class="bi bi-calendar-plus" aria-hidden="true"></span>
-                    Schedule Manager
-                </NavLink>
-            </div>
-        </AuthorizeView>
-
-    </nav>
+	</nav>
 </div>
+
+@code {
+	private static bool Can(ClaimsPrincipal user, string permission) =>
+		user.HasClaim(Permissions.ClaimType, permission);
+
+	private RenderFragment Link(string href, string icon, string text, bool exact = false)
+	{
+		return @<div class="nav-item px-3">
+			<NavLink class="nav-link" href="@href" Match="@(exact ? NavLinkMatch.All : NavLinkMatch.Prefix)">
+				<span class="bi @icon" aria-hidden="true"></span>
+				@text
+			</NavLink>
+		</div>;
+	}
+}

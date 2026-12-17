@@ -63,38 +63,24 @@ namespace Wellness_Center_Management_System.Models
 
         public bool CheckCapacity() => ReservedCount < MaxCapacity;
 
-        //Method to add a user to the session roster if capacity allows.
+        // The in-memory roster only lists who is attending. It never changes ReservedCount: reservations own that
+        // number (see Reservation.BookSession), so a roster built for display can't drift the stored count.
         public void AddToRoster(User user)
         {
-            int id = user.UserId;
+            ArgumentNullException.ThrowIfNull(user);
 
-            if (id < 0) throw new ArgumentOutOfRangeException("userId", "User ID must be positive.");
+            if (user.UserId <= 0) throw new ArgumentOutOfRangeException(nameof(user), "User ID must be positive.");
 
-            if (!CheckCapacity()) throw new ArgumentException("Cannot be added to Roster; Roster is full");
-
-            else 
-            {
-                Roster.Add(id, user);
-                ReservedCount++;
-            }
-
+            Roster[user.UserId] = user;
         }
 
-        //Method to remove a user from the session roster.
         public void RemoveFromRoster(User user)
         {
-            int id = user.UserId;
+            ArgumentNullException.ThrowIfNull(user);
 
-            if (id < 0) throw new ArgumentOutOfRangeException("userId", "User ID must be positive.");
-            if (!Roster.ContainsKey(id)) throw new ArgumentException("User ID not found in Roster");
-            else
-            {
-                Roster.Remove(id);
-                ReservedCount--;
-            }
+            Roster.Remove(user.UserId);
         }
-        public Dictionary<int, User> GetRoster() => Roster;
 
-        
+        public Dictionary<int, User> GetRoster() => Roster;
     }
 }

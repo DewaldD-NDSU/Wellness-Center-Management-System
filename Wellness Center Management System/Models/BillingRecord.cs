@@ -95,22 +95,47 @@ namespace Wellness_Center_Management_System.Models
         public decimal RefundableAmount =>
             PaymentStatus == BillingPaymentStatus.Paid ? Math.Max(0m, NetAmount - RefundedAmount) : 0m;
 
-        public void ApplyAdjustment(decimal amount) => Amount += amount;
-
-        public void RefundTransaction()
+        // A positive amount adds a fee and a negative one is a credit. A credit that clears the whole charge waives it.
+        public void ApplyAdjustment(decimal amount)
         {
-            //Apply logic to process the refund and update the PaymentStatus accordingly.
+            AdjustedAmount += amount;
+            if (amount < 0 && NetAmount <= 0)
+            {
+                PaymentStatus = BillingPaymentStatus.Waived;
+            }
         }
 
-        public void ProcessPayment()
+        // Adds an approved refund; refunding the whole charge moves it to Refunded.
+        public void RefundTransaction(decimal amount)
         {
-            //Apply logic to process the payment and update the PaymentStatus accordingly.
+            RefundedAmount += amount;
+            if (RefundedAmount >= NetAmount)
+            {
+                PaymentStatus = BillingPaymentStatus.Refunded;
+            }
         }
 
-        public void GenerateReceipt()
+        // Records the gateway's answer. A new result clears any earlier failure alert; a decline raises a fresh one.
+        public void ProcessPayment(bool success, string? gatewayReference, string? failureReason)
         {
-            //Apply logic to generate a receipt and set the ReceiptUrl property.
+            AlertAcknowledgedAt = null;
+            AlertAcknowledgedByStaffId = null;
+
+            if (success)
+            {
+                PaymentStatus = BillingPaymentStatus.Paid;
+                PaymentToken = gatewayReference ?? PaymentToken;
+                FailureReason = null;
+                GenerateReceipt();
+            }
+            else
+            {
+                PaymentStatus = BillingPaymentStatus.Failed;
+                FailureReason = failureReason;
+            }
         }
+
+        public void GenerateReceipt() => ReceiptUrl = $"/receipts/{TransactionId}";
     }
 
     public enum BillingPaymentStatus

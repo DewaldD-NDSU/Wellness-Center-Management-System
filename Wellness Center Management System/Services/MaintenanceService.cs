@@ -34,8 +34,6 @@ namespace Wellness_Center_Management_System.Services
     // each method takes the context and the acting user, and re-checks permissions on the server.
     public static class MaintenanceService
     {
-        public const string AdministratorRole = "Administrator";
-
         public static bool IsActive(MaintenanceTicketStatus status) =>
             status is MaintenanceTicketStatus.Open or MaintenanceTicketStatus.InProgress
                 or MaintenanceTicketStatus.OutOfOrder or MaintenanceTicketStatus.PendingApproval;
@@ -100,7 +98,7 @@ namespace Wellness_Center_Management_System.Services
             WellnessCenterContext db, int exceptUserId, string subject, string body, int ticketId)
         {
             var managerIds = await db.Staff.AsNoTracking()
-                .Where(s => s.Role == AdministratorRole && s.UserId != exceptUserId)
+                .Where(s => (s.Role == RoleCatalog.Administrator || s.Role == RoleCatalog.Manager) && s.UserId != exceptUserId)
                 .Select(s => s.UserId)
                 .ToListAsync();
 
@@ -234,16 +232,9 @@ namespace Wellness_Center_Management_System.Services
 
             await using var transaction = await db.Database.BeginTransactionAsync();
 
-            var ticket = new MaintenanceTicket
-            {
-                EquipmentId = equipment?.EquipmentId,
-                ReportedByStaffId = actor.UserId,
-                Location = location,
-                IssueDescription = description,
-                Priority = input.Priority,
-                Status = MaintenanceTicketStatus.Open,
-                DateReported = DateTime.UtcNow
-            };
+            var ticket = new MaintenanceTicket();
+            ticket.CreateTicket(equipment?.EquipmentId, actor.UserId, location, description, null,
+                input.Priority, MaintenanceTicketStatus.Open, DateTime.UtcNow);
             db.MaintenanceTickets.Add(ticket);
             await db.SaveChangesAsync();
 
@@ -253,7 +244,7 @@ namespace Wellness_Center_Management_System.Services
             if (input.TakeOutOfService && equipment is not null)
             {
                 TakeOutOfService(db, equipment, ticket, actor);
-                ticket.Status = MaintenanceTicketStatus.OutOfOrder;
+                ticket.FlagOutOfOrder();
                 AddEvent(db, ticket.TicketId, ticket.EquipmentId, actor, MaintenanceEventType.StatusChanged,
                     "Status set to Out of order because the equipment is unsafe or unusable.");
             }
@@ -307,7 +298,7 @@ namespace Wellness_Center_Management_System.Services
                 ? await db.Users.AsNoTracking().Where(u => u.UserId == previousId).Select(u => u.Name).FirstOrDefaultAsync()
                 : null;
 
-            ticket.AssignedTechnicianId = technicianId;
+            ticket.AssignTechnician(technicianId);
             AddEvent(db, ticket.TicketId, ticket.EquipmentId, actor, MaintenanceEventType.Assigned,
                 previous is null ? $"Assigned to {technician.Name}." : $"Reassigned from {previous} to {technician.Name}.");
             await db.SaveChangesAsync();
@@ -410,7 +401,7 @@ namespace Wellness_Center_Management_System.Services
 
             if (outcome == RepairOutcome.Unrepairable)
             {
-                ticket.Status = MaintenanceTicketStatus.Unrepairable;
+                ticket.UpdateStatus(MaintenanceTicketStatus.Unrepairable);
                 ticket.DateResolved = DateTime.UtcNow;
                 if (equipment is not null && equipment.Status != EquipmentStatus.Retired)
                 {
@@ -439,7 +430,7 @@ namespace Wellness_Center_Management_System.Services
                 return Done(ApprovalMessage(ticket, equipment, returned), ticket.TicketId);
             }
 
-            ticket.Status = MaintenanceTicketStatus.PendingApproval;
+            ticket.UpdateStatus(MaintenanceTicketStatus.PendingApproval);
             AddEvent(db, ticket.TicketId, ticket.EquipmentId, actor, MaintenanceEventType.RepairCompleted,
                 $"Repair completed: {trimmed} Waiting for manager approval.");
             await db.SaveChangesAsync();
@@ -505,7 +496,7 @@ namespace Wellness_Center_Management_System.Services
             }
 
             var equipment = await LoadEquipmentAsync(db, ticket);
-            ticket.Status = MaintenanceTicketStatus.InProgress;
+            ticket.UpdateStatus(MaintenanceTicketStatus.InProgress);
             AddEvent(db, ticket.TicketId, ticket.EquipmentId, actor, MaintenanceEventType.RepairRejected,
                 $"Repair not approved, sent back for more work: {trimmed}");
             await db.SaveChangesAsync();
@@ -520,7 +511,7 @@ namespace Wellness_Center_Management_System.Services
 
         private static async Task<bool> ApproveCoreAsync(WellnessCenterContext db, MaintenanceTicket ticket, Equipment? equipment, Staff? actor)
         {
-            ticket.Status = MaintenanceTicketStatus.Resolved;
+            ticket.UpdateStatus(MaintenanceTicketStatus.Resolved);
             ticket.DateResolved = DateTime.UtcNow;
             AddEvent(db, ticket.TicketId, ticket.EquipmentId, actor, MaintenanceEventType.RepairApproved, "Repair approved and the ticket closed.");
 
@@ -654,7 +645,7 @@ namespace Wellness_Center_Management_System.Services
                 .ToListAsync();
             foreach (var ticket in open)
             {
-                ticket.Status = MaintenanceTicketStatus.Unrepairable;
+                ticket.UpdateStatus(MaintenanceTicketStatus.Unrepairable);
                 ticket.DateResolved = DateTime.UtcNow;
                 ticket.ResolutionNotes ??= "Closed because the equipment was retired.";
                 AddEvent(db, ticket.TicketId, equipmentId, actor, MaintenanceEventType.MarkedUnrepairable,

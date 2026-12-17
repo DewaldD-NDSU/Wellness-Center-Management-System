@@ -19,6 +19,8 @@ namespace Wellness_Center_Management_System.Models
         public void UpdateGuardian(int guardianId) => PrimaryGuardianId = guardianId;
 
         public void DeactivateHousehold() => AccountStatus = HouseholdAccountStatus.Inactive;
+
+        public override void DeactivateAccount() => DeactivateHousehold();
     }
 
     public enum HouseholdAccountStatus

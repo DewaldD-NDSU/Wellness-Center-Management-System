@@ -17,7 +17,7 @@ namespace Wellness_Center_Management_System.Models
         [StringLength(254)]
         public string Email { get; set; } = string.Empty;
 
-        [Phone]
+        [OptionalPhone]
         [StringLength(20)]
         public string? Phone { get; set; }
 
@@ -57,15 +57,24 @@ namespace Wellness_Center_Management_System.Models
             AccessCardId = accessCardId;
         }
 
-        public void CheckIn()
-        {
-            // Logic to record check-in time and update attendance records
-        }
+        // Records a granted entry for this person; the caller adds it to the context and saves it.
+        // The note is for entries that were allowed but worth a second look (such as staff arriving outside public hours).
+        public FacilityCheckIn CheckIn(CredentialType credential, string? credentialHint = null, string? note = null, int? staffId = null, string station = "Main entrance") =>
+            new()
+            {
+                Timestamp = DateTime.UtcNow,
+                Credential = credential,
+                Granted = true,
+                UserId = UserId,
+                CredentialHint = credentialHint,
+                DenialReason = note is null ? null : note.Length > 300 ? note[..300] : note,
+                StaffId = staffId,
+                Station = station
+            };
 
-        // Placeholder: real deactivation is done per type (Member.MembershipStatus, HouseholdAccount.AccountStatus).
-        public void DeactivateAccount()
+        // Each kind of account switches itself off in its own way: Member.MembershipStatus, Staff.Status, HouseholdAccount.AccountStatus.
+        public virtual void DeactivateAccount()
         {
-            // Logic to deactivate the account
         }
     }
 }

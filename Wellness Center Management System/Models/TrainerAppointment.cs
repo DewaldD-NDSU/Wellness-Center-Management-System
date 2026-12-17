@@ -27,8 +27,14 @@ namespace Wellness_Center_Management_System.Models
         [Required]
         public TrainerAppointmentStatus Status { get; set; } = TrainerAppointmentStatus.Scheduled;
 
-        public void ScheduleAppointment()
+        public void ScheduleAppointment(int memberId, int trainerId, DateTime dateTime, int durationMinutes, string sessionType)
         {
+            MemberId = memberId;
+            TrainerId = trainerId;
+            DateTime = dateTime;
+            DurationMinutes = durationMinutes;
+            SessionType = sessionType;
+            Status = TrainerAppointmentStatus.Scheduled;
         }
 
         public void Reschedule(DateTime dateTime, int durationMinutes)

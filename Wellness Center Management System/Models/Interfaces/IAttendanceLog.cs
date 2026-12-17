@@ -13,6 +13,6 @@ namespace Wellness_Center_Management_System.Models.Interfaces
 
         void RecordAttendance(int participantId, int sessionId, DateTime checkInTimestamp, string entryMethod, AttendanceStatus status);
         void MarkNoShow();
-        void GetAttendanceHistory();
+        List<AttendanceLog> GetAttendanceHistory(IEnumerable<AttendanceLog> logs);
     }
 }

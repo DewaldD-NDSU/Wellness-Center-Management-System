@@ -9,8 +9,8 @@ namespace Wellness_Center_Management_System.Models.Interfaces
         DateTime? SignedTimestamp { get; set; }
         string? DigitalSignatureToken { get; set; }
 
-        void RecordSignature(string digitalSignatureToken);
-        void VerifyConsent();
-        void GetActiveWaiver();
+        void RecordSignature(int signedByUserId, string signatureName, string digitalSignatureToken, DateTime signedAtUtc, DateTime? expiresAt);
+        bool VerifyConsent();
+        PolicyConsent? GetActiveWaiver(IEnumerable<PolicyConsent> history);
     }
 }

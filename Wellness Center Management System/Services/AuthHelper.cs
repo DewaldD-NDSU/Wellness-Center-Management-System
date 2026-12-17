@@ -26,7 +26,7 @@ namespace Wellness_Center_Management_System.Services
                 .Order(StringComparer.Ordinal));
 
         // UserType doubles as the role claim, which is what [Authorize(Roles = ...)] checks.
-        // Administrator staff also get an "Admin" role.
+        // Managers also get a "Manager" role, and administrators get "Manager" and "Admin".
         public static ClaimsPrincipal CreatePrincipal(User user)
         {
             var claims = new List<Claim>
@@ -40,6 +40,11 @@ namespace Wellness_Center_Management_System.Services
             if (user is Staff staff)
             {
                 claims.Add(new Claim(StaffRoleClaim, staff.Role));
+                if (RoleCatalog.IsManagerLevel(staff.Role))
+                {
+                    claims.Add(new Claim(ClaimTypes.Role, "Manager"));
+                }
+
                 if (staff.Role == RoleCatalog.Administrator)
                 {
                     claims.Add(new Claim(ClaimTypes.Role, "Admin"));

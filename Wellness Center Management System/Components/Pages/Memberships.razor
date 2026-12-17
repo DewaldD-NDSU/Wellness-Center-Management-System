@@ -252,9 +252,16 @@
 			if (plan != null)
 			{
 				plan.PlanName = name;
-				plan.Price = formMembership.Price;
+				plan.UpdatePricing(formMembership.Price);
 				plan.Description = description;
-				plan.ActiveStatus = isActive;
+				if (isActive)
+				{
+					plan.ActiveStatus = true;
+				}
+				else
+				{
+					plan.DeactivatePlan();
+				}
 			}
 		}
 		else
@@ -262,15 +269,13 @@
 			// New plans go on the next tier up, and billing defaults to monthly (the form has no field for either).
 			var nextTier = (await db.MembershipPlans.MaxAsync(p => (int?)p.TierLevel) ?? 0) + 1;
 
-			db.MembershipPlans.Add(new MembershipPlan
+			var newPlan = new MembershipPlan
 			{
-				PlanName = name,
-				Price = formMembership.Price,
 				Description = description,
-				TierLevel = nextTier,
-				BillingFrequency = PlanBillingFrequency.Monthly,
 				ActiveStatus = isActive
-			});
+			};
+			newPlan.CreatePlan(name, nextTier, formMembership.Price, PlanBillingFrequency.Monthly);
+			db.MembershipPlans.Add(newPlan);
 		}
 
 		await db.SaveChangesAsync();

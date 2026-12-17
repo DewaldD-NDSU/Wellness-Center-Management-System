@@ -178,6 +178,11 @@
                                 <td>
                                     <div class="membership-actions">
                                         <button class="edit-button"
+                                                @onclick="() => ToggleAvailability(service)">
+                                            @(service.IsAvailable ? "Make Unavailable" : "Make Available")
+                                        </button>
+
+                                        <button class="edit-button"
                                                 @onclick="() => ShowEditForm(service)">
                                             Edit
                                         </button>
@@ -344,28 +349,19 @@
                     return;
                 }
 
-                service.ServiceName = name;
-                service.Description = description;
-                service.Price = formService.Price;
-                service.AgeMin = formService.AgeMin;
-                service.AgeMax = formService.AgeMax;
-                service.PrerequisiteTier = formService.PrerequisiteTier;
+                service.AddService(name, description, formService.Price, formService.AgeMin, formService.AgeMax, formService.PrerequisiteTier);
                 service.ProviderQualifications = qualifications;
                 service.IsAvailable = formService.IsAvailable;
             }
             else
             {
-                db.ServiceCatalogs.Add(new ServiceCatalog
+                var created = new ServiceCatalog
                 {
-                    ServiceName = name,
-                    Description = description,
-                    Price = formService.Price,
-                    AgeMin = formService.AgeMin,
-                    AgeMax = formService.AgeMax,
-                    PrerequisiteTier = formService.PrerequisiteTier,
                     ProviderQualifications = qualifications,
                     IsAvailable = formService.IsAvailable
-                });
+                };
+                created.AddService(name, description, formService.Price, formService.AgeMin, formService.AgeMax, formService.PrerequisiteTier);
+                db.ServiceCatalogs.Add(created);
             }
 
             await db.SaveChangesAsync();
@@ -376,6 +372,30 @@
         catch
         {
             errorMessage = "There was a problem saving the service.";
+        }
+    }
+
+    private async Task ToggleAvailability(ServiceRow service)
+    {
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+
+            var existingService = await db.ServiceCatalogs
+                .FirstOrDefaultAsync(s => s.ServiceId == service.Id);
+
+            if (existingService != null)
+            {
+                existingService.ToggleAvailability();
+                await db.SaveChangesAsync();
+            }
+
+            errorMessage = "";
+            await LoadAsync();
+        }
+        catch (DbUpdateException)
+        {
+            errorMessage = "There was a problem changing the service's availability.";
         }
     }
 

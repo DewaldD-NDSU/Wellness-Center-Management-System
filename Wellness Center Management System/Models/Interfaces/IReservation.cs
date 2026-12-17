@@ -10,8 +10,8 @@ namespace Wellness_Center_Management_System.Models.Interfaces
         DateTime ReservationDate { get; set; }
         ReservationStatus Status { get; set; }
 
-        void BookSession();
+        void BookSession(ProgramSession session);
         void CancelReservation();
-        void PromoteWaitlist();
+        bool PromoteWaitlist(ProgramSession session);
     }
 }

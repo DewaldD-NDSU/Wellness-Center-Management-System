@@ -122,7 +122,7 @@ namespace Wellness_Center_Management_System.Services
 
             var before = RoleCatalog.PermissionsFor(oldRole);
             var after = definition.Permissions;
-            target.Role = definition.Name;
+            target.UpdateRole(definition.Name);
             await db.SaveChangesAsync();
             AccountSnapshots.Invalidate(targetId);
 
@@ -173,7 +173,15 @@ namespace Wellness_Center_Management_System.Services
                         return Fail("This is the only active administrator, so the account must stay active.");
                     }
 
-                    staff.Status = staffStatus;
+                    if (staffStatus == StaffStatus.Inactive)
+                    {
+                        staff.DeactivateStaff();
+                    }
+                    else
+                    {
+                        staff.Status = staffStatus;
+                    }
+
                     break;
                 case Member member:
                     // Holds are made through membership requests, so an administrator only switches an account on or off.
@@ -182,7 +190,15 @@ namespace Wellness_Center_Management_System.Services
                         return Fail("Members can be set to Active or Inactive here. Holds go through membership requests.");
                     }
 
-                    member.MembershipStatus = Enum.Parse<MemberMembershipStatus>(status);
+                    if (status == "Inactive")
+                    {
+                        member.DeactivateAccount();
+                    }
+                    else
+                    {
+                        member.MembershipStatus = Enum.Parse<MemberMembershipStatus>(status);
+                    }
+
                     break;
                 case HouseholdAccount household:
                     if (!Enum.TryParse<HouseholdAccountStatus>(status, out var householdStatus) || !Enum.IsDefined(householdStatus))
@@ -190,7 +206,15 @@ namespace Wellness_Center_Management_System.Services
                         return Fail("Unknown status.");
                     }
 
-                    household.AccountStatus = householdStatus;
+                    if (householdStatus == HouseholdAccountStatus.Inactive)
+                    {
+                        household.DeactivateAccount();
+                    }
+                    else
+                    {
+                        household.AccountStatus = householdStatus;
+                    }
+
                     break;
                 default:
                     return Fail("That kind of account has no status.");

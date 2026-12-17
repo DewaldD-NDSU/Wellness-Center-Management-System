@@ -32,6 +32,16 @@
         padding-top: 1.25rem;
     }
 
+/* Section headings that group related links */
+.nav-heading {
+    color: #7d93ad;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 1rem 1.75rem 0.25rem;
+}
+
     .nav-item ::deep .nav-link {
         color: #cbd5e1;
         background: none;

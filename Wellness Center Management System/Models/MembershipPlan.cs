@@ -52,13 +52,9 @@ namespace Wellness_Center_Management_System.Models
             Price = price;
         }
 
-        public void CheckEntitlement(string benefit)
-        {
-            if (!IncludedBenefits.Contains(benefit))
-            {
-                throw new InvalidOperationException("Benefit not included in the plan.");
-            }
-        }
+        // True when the plan includes the named benefit.
+        public bool CheckEntitlement(string benefit) =>
+            IncludedBenefits.Contains(benefit, StringComparer.OrdinalIgnoreCase);
 
         public void DeactivatePlan() => ActiveStatus = false;
     }

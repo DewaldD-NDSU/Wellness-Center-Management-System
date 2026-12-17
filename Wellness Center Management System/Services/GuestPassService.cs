@@ -316,7 +316,7 @@ namespace Wellness_Center_Management_System.Services
 
             if (staffId is int id && !await CheckInService.CanStaffCheckInAsync(db, id))
             {
-                return new GuestPassResult(GuestPassOutcome.NotAllowed, "Only front-desk staff and administrators can sell passes for someone else.");
+                return new GuestPassResult(GuestPassOutcome.NotAllowed, "Only front-desk staff and managers can sell passes for someone else.");
             }
 
             return null;

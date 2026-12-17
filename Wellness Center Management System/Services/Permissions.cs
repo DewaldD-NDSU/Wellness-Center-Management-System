@@ -52,21 +52,37 @@ namespace Wellness_Center_Management_System.Services
     public sealed record RoleDefinition(string Name, string Description, IReadOnlyList<string> Permissions)
     {
         public bool IsAdministrator => Name == RoleCatalog.Administrator;
+        public bool IsManagerLevel => RoleCatalog.IsManagerLevel(Name);
     }
 
-    // The staff roles that can be assigned. Staff.Role holds one of these names; the rest of the app matches parts of the name
-    // ("Trainer", "Instructor", "Front Desk", "Maintenance"), so new roles must keep those words.
+    // The staff roles that can be assigned, in three tiers: staff (front desk, trainers, instructors, maintenance), the Manager who
+    // runs day-to-day operations, and the Administrator who also runs the system itself (accounts, settings, audit log).
+    // Staff.Role holds one of these names; the rest of the app matches parts of the name
+    // ("Trainer", "Instructor", "Front Desk", "Maintenance"), so new staff roles must keep those words.
     public static class RoleCatalog
     {
         public const string Administrator = "Administrator";
+        public const string Manager = "Manager";
 
         private static readonly string[] Everyone = { Permissions.ReportMaintenance };
+
+        // What a manager can do: everything about running the facility, but nothing about accounts, settings or the audit log.
+        private static readonly string[] ManagerPermissions =
+        {
+            Permissions.ManageMembers, Permissions.ManagePricing, Permissions.ViewReports, Permissions.ManageBilling,
+            Permissions.SendAnnouncements, Permissions.ManagePolicies, Permissions.ManageEquipment, Permissions.ProcessPayments,
+            Permissions.ProcessCheckIn, Permissions.ManageSchedules, Permissions.RecordAttendance, Permissions.HandleMaintenance,
+            Permissions.ReportMaintenance
+        };
 
         public static readonly IReadOnlyList<RoleDefinition> All = new[]
         {
             new RoleDefinition(Administrator,
-                "Runs the Wellness Center. Full access, including accounts, settings, billing approvals and the audit log.",
+                "Runs the system: user accounts and roles, facility settings and the audit log. Also holds every manager permission.",
                 Permissions.All.Select(p => p.Key).ToArray()),
+            new RoleDefinition(Manager,
+                "Runs day-to-day operations: members, plans and pricing, schedules, billing approvals, reports, announcements, policies and maintenance.",
+                ManagerPermissions),
             new RoleDefinition("Front Desk Associate",
                 "Works the front desk: checks members and guests in, takes payments and raises refund requests.",
                 Everyone.Concat(new[] { Permissions.ProcessPayments, Permissions.ProcessCheckIn }).ToArray()),
@@ -91,6 +107,11 @@ namespace Wellness_Center_Management_System.Services
             All.FirstOrDefault(r => string.Equals(r.Name, name?.Trim(), StringComparison.OrdinalIgnoreCase));
 
         public static bool IsKnown(string? name) => Find(name) is not null;
+
+        // Managers and administrators: the people who approve refunds, handle every ticket and manage anyone's schedule.
+        public static bool IsManagerLevel(string? role) =>
+            string.Equals(role?.Trim(), Administrator, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(role?.Trim(), Manager, StringComparison.OrdinalIgnoreCase);
 
         // A staff member whose stored role isn't in the catalog (typed by hand years ago) can still sign in as plain staff.
         public static IReadOnlyList<string> PermissionsFor(string? role) => Find(role)?.Permissions ?? Everyone;

@@ -14,8 +14,8 @@ namespace Wellness_Center_Management_System.Models.Interfaces
         MaintenanceTicketStatus Status { get; set; }
         DateTime DateReported { get; set; }
 
-        void CreateTicket(int EquipmentId, int ReportedByStaffId, string Location, string IssueDescription,
-            int assignedTechnicianId, MaintenancePriority Priority, MaintenanceTicketStatus Status, DateTime DateReported);
+        void CreateTicket(int? EquipmentId, int ReportedByStaffId, string Location, string IssueDescription,
+            int? assignedTechnicianId, MaintenancePriority Priority, MaintenanceTicketStatus Status, DateTime DateReported);
         void AssignTechnician(int staffId);
         void UpdateStatus(MaintenanceTicketStatus status);
         void FlagOutOfOrder();

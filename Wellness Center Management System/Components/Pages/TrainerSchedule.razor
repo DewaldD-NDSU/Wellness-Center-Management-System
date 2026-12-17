@@ -20,7 +20,7 @@
 }
 else if (trainerOptions.Count == 0)
 {
-	<p>Only trainers and administrators can manage trainer schedules.</p>
+	<p>Only trainers and managers can manage trainer schedules.</p>
 }
 else
 {
@@ -41,18 +41,22 @@ else
 		<p>Set when you can be booked, and manage your upcoming appointments.</p>
 	}
 
-	@if (!string.IsNullOrEmpty(message))
-	{
-		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")" role="status">@message</div>
-	}
-
 	<div class="profile-card mb-4">
 		<h3>Trainer information</h3>
 		<p class="text-muted">Shown to members on the Trainers page.</p>
 
+		@if (HasMessage(InfoSection))
+		{
+			<div class="alert @(messageIsError ? "alert-danger" : "alert-success")" role="status">@message</div>
+		}
+
 		<div class="mb-3" style="max-width: 600px;">
 			<label for="specialties" class="form-label">Specialties (comma-separated)</label>
 			<input id="specialties" class="form-control" maxlength="200" @bind="specialties" />
+		</div>
+		<div class="mb-3" style="max-width: 600px;">
+			<label for="certification" class="form-label">Certification (optional)</label>
+			<input id="certification" class="form-control" maxlength="100" @bind="certification" />
 		</div>
 		<div class="mb-3" style="max-width: 600px;">
 			<label for="bio" class="form-label">Bio</label>
@@ -64,6 +68,11 @@ else
 	<div class="profile-card mb-4">
 		<h3>Add availability</h3>
 		<p class="text-muted">Members can book any open time inside these windows (up to 12 hours, within a single day).</p>
+
+		@if (HasMessage(AddSection))
+		{
+			<div class="alert @(messageIsError ? "alert-danger" : "alert-success")" role="status">@message</div>
+		}
 
 		<div class="d-flex flex-wrap gap-3 align-items-end">
 			<div>
@@ -83,6 +92,10 @@ else
 	</div>
 
 	<h3>Upcoming availability</h3>
+	@if (HasMessage(WindowsSection))
+	{
+		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")" role="status">@message</div>
+	}
 	@if (windows.Count == 0)
 	{
 		<p>No upcoming availability. Members can't book until you add some.</p>
@@ -109,6 +122,10 @@ else
 	}
 
 	<h3 class="mt-4">Upcoming appointments</h3>
+	@if (HasMessage(AppointmentsSection))
+	{
+		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")" role="status">@message</div>
+	}
 	@if (Upcoming.Count == 0)
 	{
 		<p>No upcoming appointments.</p>
@@ -183,13 +200,23 @@ else
 
 	private string? bio;
 	private string? specialties;
+	private string? certification;
 
 	private DateTime newDate = DateTime.Today.AddDays(1);
 	private TimeOnly newStart = new(9, 0);
 	private TimeOnly newEnd = new(12, 0);
 
+	// Feedback is shown in the section the action belongs to, directly above its controls.
+	private const string InfoSection = "info";
+	private const string AddSection = "add";
+	private const string WindowsSection = "windows";
+	private const string AppointmentsSection = "appointments";
+
 	private string? message;
+	private string? messageSection;
 	private bool messageIsError;
+
+	private bool HasMessage(string section) => !string.IsNullOrEmpty(message) && messageSection == section;
 
 	// Still-scheduled appointments stay in the first list (even once started) so they can be marked completed.
 	private List<AppointmentRow> Upcoming =>
@@ -209,7 +236,7 @@ else
 			}
 
 			await using var db = await DbFactory.CreateDbContextAsync();
-			isAdmin = await TrainerBookingService.IsAdminAsync(db, userId);
+			isAdmin = await TrainerBookingService.IsManagerAsync(db, userId);
 
 			// Administrators can pick any trainer; a trainer only ever sees themselves.
 			trainerOptions = await db.Staff.AsNoTracking()
@@ -234,6 +261,7 @@ else
 		var trainer = trainerOptions.First(t => t.UserId == trainerId);
 		bio = trainer.Bio;
 		specialties = trainer.Specialties;
+		certification = trainer.Certification;
 
 		var now = DateTime.Now;
 		windows = await db.TrainerAvailabilities.AsNoTracking()
@@ -269,17 +297,18 @@ else
 		}
 	}
 
-	private void SetMessage(string text, bool isError)
+	private void SetMessage(string text, bool isError, string section)
 	{
 		message = text;
 		messageIsError = isError;
+		messageSection = section;
 	}
 
 	private async Task SaveInfoAsync()
 	{
 		await using var db = await DbFactory.CreateDbContextAsync();
-		var saved = await TrainerBookingService.UpdateTrainerInfoAsync(db, userId, trainerId, bio, specialties);
-		SetMessage(saved ? "Trainer information saved." : "You can't edit this trainer's information.", !saved);
+		var saved = await TrainerBookingService.UpdateTrainerInfoAsync(db, userId, trainerId, bio, specialties, certification);
+		SetMessage(saved ? "Trainer information saved." : "You can't edit this trainer's information.", !saved, InfoSection);
 		if (saved)
 		{
 			await ReloadAsync();
@@ -301,7 +330,7 @@ else
 			AvailabilityOutcome.InPast => "That window has already ended.",
 			AvailabilityOutcome.Overlaps => "That overlaps a window you already have. Remove or adjust the existing one first.",
 			_ => "You can't change this trainer's availability."
-		}, outcome != AvailabilityOutcome.Saved);
+		}, outcome != AvailabilityOutcome.Saved, AddSection);
 
 		if (outcome == AvailabilityOutcome.Saved)
 		{
@@ -320,7 +349,7 @@ else
 			AvailabilityOutcome.HasAppointments => "That window has appointments in it. Cancel them first, then remove the window.",
 			AvailabilityOutcome.NotFound => "That window no longer exists.",
 			_ => "You can't change this trainer's availability."
-		}, outcome != AvailabilityOutcome.Saved);
+		}, outcome != AvailabilityOutcome.Saved, WindowsSection);
 
 		await ReloadAsync();
 	}
@@ -337,7 +366,7 @@ else
 			AppointmentOutcome.NotScheduled => "That appointment was already cancelled or completed.",
 			AppointmentOutcome.NotAllowed => "You can't cancel this appointment.",
 			_ => "That appointment could not be found."
-		}, outcome != AppointmentOutcome.Done);
+		}, outcome != AppointmentOutcome.Done, AppointmentsSection);
 
 		await ReloadAsync();
 	}
@@ -354,7 +383,7 @@ else
 			AppointmentOutcome.NotScheduled => "That appointment was already cancelled or completed.",
 			AppointmentOutcome.NotAllowed => "You can't update this appointment.",
 			_ => "That appointment could not be found."
-		}, outcome != AppointmentOutcome.Done);
+		}, outcome != AppointmentOutcome.Done, AppointmentsSection);
 
 		await ReloadAsync();
 	}

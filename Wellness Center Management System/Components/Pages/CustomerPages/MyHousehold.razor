@@ -39,12 +39,57 @@
 		@if (household is not null)
 		{
 			<div class="card mb-3 p-3">
-				<h4>Household Details</h4>
-				<p class="mb-1"><strong>Address:</strong> @household.Address</p>
-				<p class="mb-0">
-					<strong>Emergency Contact:</strong>
-					@household.EmergencyContactName (@household.EmergencyContactPhone)
-				</p>
+				<div class="d-flex justify-content-between align-items-center">
+					<h4>Household Details</h4>
+					@if (!editingDetails)
+					{
+						<button type="button" class="btn btn-sm btn-outline-secondary" @onclick="StartEditDetails">Edit details</button>
+					}
+				</div>
+
+				@if (editingDetails)
+				{
+					@if (detailErrors.Count > 0)
+					{
+						<div class="alert alert-danger">
+							<ul class="mb-0">
+								@foreach (var error in detailErrors)
+								{
+									<li>@error</li>
+								}
+							</ul>
+						</div>
+					}
+
+					<div class="row">
+						<div class="col-md-12 mb-3">
+							<label for="edit-address" class="form-label">Household address</label>
+							<input id="edit-address" class="form-control" @bind="detailAddress" />
+						</div>
+						<div class="col-md-6 mb-3">
+							<label for="edit-contact" class="form-label">Emergency contact name</label>
+							<input id="edit-contact" class="form-control" @bind="detailContactName" />
+						</div>
+						<div class="col-md-6 mb-3">
+							<label for="edit-contact-phone" class="form-label">Emergency contact phone</label>
+							<input id="edit-contact-phone" class="form-control" @bind="detailContactPhone" />
+						</div>
+					</div>
+
+					<div>
+						<button type="button" class="btn btn-primary btn-sm" disabled="@isSaving" @onclick="SaveDetailsAsync">Save details</button>
+						<button type="button" class="btn btn-outline-secondary btn-sm ms-2" @onclick="() => editingDetails = false">Cancel</button>
+					</div>
+				}
+				else
+				{
+					<p class="mb-1"><strong>Address:</strong> @household.Address</p>
+					<p class="mb-1">
+						<strong>Emergency Contact:</strong>
+						@household.EmergencyContactName (@household.EmergencyContactPhone)
+					</p>
+					<p class="mb-0"><strong>People in this household:</strong> @household.GetHouseholdRoster().Count</p>
+				}
 			</div>
 		}
 
@@ -269,6 +314,11 @@
 	private bool canManage;
 	private bool showForm;
 	private bool isSaving;
+	private bool editingDetails;
+	private string detailAddress = "";
+	private string detailContactName = "";
+	private string detailContactPhone = "";
+	private List<string> detailErrors = new();
 	private int guardianId;
 	private int? editingId;
 
@@ -346,10 +396,13 @@
 
 		canManage = true;
 
+		// The household's own roster plus anyone linked to it, so a dependent missing from either list still shows up.
+		var rosterIds = household.GetHouseholdRoster().ToList();
+
 		dependents = await db.Members
 			.AsNoTracking()
 			.Include(m => m.MembershipPlan)
-			.Where(m => m.LinkedHouseholdId == householdId && m.UserId != guardianId)
+			.Where(m => (m.LinkedHouseholdId == householdId || rosterIds.Contains(m.UserId)) && m.UserId != guardianId)
 			.OrderBy(m => m.Name)
 			.ToListAsync();
 
@@ -409,6 +462,81 @@
 		showForm = false;
 		editingId = null;
 		formErrors.Clear();
+	}
+
+	private void StartEditDetails()
+	{
+		if (household is null)
+		{
+			return;
+		}
+
+		detailAddress = household.Address;
+		detailContactName = household.EmergencyContactName;
+		detailContactPhone = household.EmergencyContactPhone;
+		detailErrors.Clear();
+		statusMessage = null;
+		editingDetails = true;
+	}
+
+	private async Task SaveDetailsAsync()
+	{
+		if (isSaving || household is null)
+		{
+			return;
+		}
+
+		detailErrors.Clear();
+		isSaving = true;
+		var saved = false;
+
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+
+			var target = await db.Households
+				.FirstOrDefaultAsync(h => h.HouseholdId == household.HouseholdId && h.PrimaryGuardianId == guardianId);
+			if (target is null)
+			{
+				detailErrors.Add("Only the primary guardian can change the household details.");
+				return;
+			}
+
+			target.Address = detailAddress?.Trim() ?? string.Empty;
+			target.UpdateEmergencyContact(detailContactName?.Trim() ?? string.Empty, detailContactPhone?.Trim() ?? string.Empty);
+
+			var results = new List<ValidationResult>();
+			if (!Validator.TryValidateObject(target, new ValidationContext(target), results, true))
+			{
+				detailErrors.AddRange(results.Select(r => r.ErrorMessage ?? "The household details are invalid."));
+				return;
+			}
+
+			// A shared household login always points at the household's current primary guardian.
+			var logins = await db.HouseholdAccounts.Where(a => a.HouseholdId == target.HouseholdId).ToListAsync();
+			foreach (var login in logins)
+			{
+				login.UpdateGuardian(target.PrimaryGuardianId);
+			}
+
+			await db.SaveChangesAsync();
+			saved = true;
+		}
+		catch (Exception ex)
+		{
+			detailErrors.Add("There was a problem saving the household details: " + ex.GetBaseException().Message);
+		}
+		finally
+		{
+			isSaving = false;
+		}
+
+		if (saved)
+		{
+			editingDetails = false;
+			statusMessage = "Household details were updated.";
+			await LoadAsync();
+		}
 	}
 
 	private async Task SaveAsync()
@@ -505,9 +633,8 @@
 					return;
 				}
 
-				dependent.Name = form.Name.Trim();
+				dependent.UpdateProfile(form.Name.Trim(), dependent.Email, phone, dependent.AccessCardId);
 				dependent.DateOfBirth = dateOfBirth;
-				dependent.Phone = phone;
 
 				await db.SaveChangesAsync();
 				statusMessage = $"{dependent.Name} was updated.";
@@ -523,26 +650,22 @@
 					guardianEntity.LinkedHouseholdId = targetHousehold.HouseholdId;
 				}
 
-				// Dependents never sign in themselves, so they get a unique placeholder email.
+				// Dependents never sign in themselves, so they get a unique placeholder email (shown as "No email" on screen).
 				var dependent = new Member
 				{
-					Name = form.Name.Trim(),
-					Email = $"dependent-{Guid.NewGuid():N}@household.invalid",
-					Phone = phone,
-					CreatedAt = DateTime.UtcNow,
 					UserType = "Member",
 					MembershipStatus = MemberMembershipStatus.Active,
 					DateOfBirth = dateOfBirth,
 					LinkedHouseholdId = targetHousehold.HouseholdId
 				};
+				dependent.CreateAccount(form.Name.Trim(), AccountEmail.ForDependent(form.Name, targetHousehold.HouseholdId), phone);
 
 				db.Members.Add(dependent);
 				await db.SaveChangesAsync();
 
-				// Reassigned (not Add) so EF reliably detects the change to the JSON list.
-				targetHousehold.DependentMemberIds = targetHousehold.DependentMemberIds
-					.Append(dependent.UserId)
-					.ToList();
+				// Copied before AddDependent so EF reliably detects the change to the JSON list.
+				targetHousehold.DependentMemberIds = new List<int>(targetHousehold.DependentMemberIds);
+				targetHousehold.AddDependent(dependent.UserId);
 
 				// Recorded against the version of the youth consent currently in effect, with the guardian as the signer.
 				await PolicyService.RecordConsentAsync(db, YouthConsentDocument, YouthConsentVersion, dependent.UserId, guardianId, guardianEntity.Name, useActiveVersion: true);
@@ -553,10 +676,11 @@
 
 			await transaction.CommitAsync();
 		}
-		catch (DbUpdateException)
+		catch (Exception ex)
 		{
+			// Any failure rolls the whole transaction back, so nothing is half-saved; show why instead of a vague message.
 			statusMessage = null;
-			formErrors.Add("There was a problem saving this dependent. Please try again.");
+			formErrors.Add("There was a problem saving this dependent: " + ex.GetBaseException().Message);
 			return;
 		}
 		finally
@@ -599,7 +723,7 @@
 		[Required(ErrorMessage = "Date of birth is required.")]
 		public DateTime? DateOfBirth { get; set; }
 
-		[Phone]
+		[OptionalPhone]
 		[StringLength(20)]
 		public string? Phone { get; set; }
 

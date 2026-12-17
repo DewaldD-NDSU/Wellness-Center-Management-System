@@ -22,7 +22,7 @@
 }
 else if (!isAllowed)
 {
-	<p class="text-danger">Only front-desk staff and administrators can take payments.</p>
+	<p class="text-danger">Only front-desk staff and managers can take payments.</p>
 }
 else
 {
@@ -89,7 +89,7 @@ else
 			@foreach (var match in matches)
 			{
 				<li class="list-group-item list-group-item-action" style="cursor: pointer;" @onclick="() => OpenMember(match.UserId, null)">
-					@match.Name <small class="text-muted">@match.Email</small>
+					@match.Name <small class="text-muted">@AccountEmail.Display(match.Email)</small>
 				</li>
 			}
 		</ul>

@@ -57,6 +57,11 @@ else
 	private int userId;
 	private int? confirmingId;
 	private int? cancellingId;
+	private int? reschedulingId;
+	private int? movingId;
+	private string selectedSlot = "";
+	private string trainerNameHint = "The trainer";
+	private List<DateTime> openSlots = new();
 	private string? actionMessage;
 	private bool actionIsError;
 
@@ -101,9 +106,39 @@ else
 					</div>
 				</div>
 			}
+			else if (reschedulingId == appointment.AppointmentId)
+			{
+				<div class="alert alert-info mb-0">
+					<p class="mb-2"><strong>Pick a new time</strong> for this @appointment.DurationMinutes-minute session.</p>
+					@if (openSlots.Count == 0)
+					{
+						<p class="mb-2">@trainerNameHint has no other open times in the next two weeks.</p>
+					}
+					else
+					{
+						<select class="form-select form-select-sm mb-2" style="max-width: 320px;" @bind="selectedSlot">
+							<option value="">Choose a time...</option>
+							@foreach (var slot in openSlots)
+							{
+								<option value="@slot.ToString("o")">@slot.ToString("ddd, MMM d 'at' h:mm tt")</option>
+							}
+						</select>
+					}
+					<div class="d-flex gap-2">
+						<button type="button" class="btn btn-primary btn-sm" disabled="@(string.IsNullOrEmpty(selectedSlot) || movingId is not null)"
+								@onclick="() => RescheduleAsync(appointment)">
+							@(movingId == appointment.AppointmentId ? "Moving..." : "Move appointment")
+						</button>
+						<button type="button" class="btn btn-secondary btn-sm" @onclick="() => reschedulingId = null">Never mind</button>
+					</div>
+				</div>
+			}
 			else
 			{
-				<div>
+				<div class="d-flex gap-2">
+					<button type="button" class="btn btn-outline-primary btn-sm" @onclick="() => StartRescheduleAsync(appointment)">
+						Reschedule
+					</button>
 					<button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => confirmingId = appointment.AppointmentId">
 						Cancel Appointment
 					</button>
@@ -138,6 +173,61 @@ else
 			where a.MemberId == userId
 			select new AppointmentItem(a.AppointmentId, t.Name, t.UserId, a.SessionType, a.DateTime, a.DurationMinutes, a.Status)
 		).ToListAsync();
+	}
+
+	private async Task StartRescheduleAsync(AppointmentItem appointment)
+	{
+		actionMessage = null;
+		confirmingId = null;
+		selectedSlot = "";
+		trainerNameHint = appointment.TrainerName;
+
+		await using var db = await DbFactory.CreateDbContextAsync();
+		openSlots = await TrainerBookingService.GetOpenSlotsAsync(db, appointment.TrainerId, appointment.DurationMinutes);
+		reschedulingId = appointment.AppointmentId;
+	}
+
+	private async Task RescheduleAsync(AppointmentItem appointment)
+	{
+		if (movingId is not null || !DateTime.TryParse(selectedSlot, null, System.Globalization.DateTimeStyles.RoundtripKind, out var newStart))
+		{
+			return;
+		}
+
+		movingId = appointment.AppointmentId;
+		actionMessage = null;
+
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var result = await TrainerBookingService.RescheduleAsync(db, appointment.AppointmentId, userId, newStart, appointment.DurationMinutes);
+
+			actionIsError = result.Outcome != BookingOutcome.Booked;
+			actionMessage = result.Outcome switch
+			{
+				BookingOutcome.Booked => $"Your {appointment.SessionType} appointment with {appointment.TrainerName} is now {newStart:dddd, MMM d 'at' h:mm tt}.",
+				BookingOutcome.InPast => "That time has already passed. Please pick another.",
+				BookingOutcome.OutsideAvailability => "The trainer is no longer available at that time.",
+				BookingOutcome.TrainerBusy => "The trainer was just booked for that time. Please pick another.",
+				BookingOutcome.MemberBusy => "You already have an appointment at that time.",
+				BookingOutcome.WaiverRequired => "A required waiver needs attention first: " + result.Detail,
+				BookingOutcome.OutsideOperatingHours => "The Wellness Center is closed then: " + result.Detail,
+				BookingOutcome.NotRescheduable => "This appointment can no longer be rescheduled.",
+				_ => "That appointment could not be rescheduled."
+			};
+
+			await LoadAsync();
+		}
+		catch (Exception)
+		{
+			actionIsError = true;
+			actionMessage = "There was a problem rescheduling this appointment. Please try again.";
+		}
+		finally
+		{
+			movingId = null;
+			reschedulingId = null;
+		}
 	}
 
 	private async Task CancelAsync(AppointmentItem appointment)

@@ -14,7 +14,7 @@ namespace Wellness_Center_Management_System.Models.Interfaces
 
         void CreatePlan(string planName, int tierLevel, decimal price, PlanBillingFrequency billingFrequency);
         void UpdatePricing(decimal price);
-        void CheckEntitlement(string benefit);
+        bool CheckEntitlement(string benefit);
         void DeactivatePlan();
     }
 }

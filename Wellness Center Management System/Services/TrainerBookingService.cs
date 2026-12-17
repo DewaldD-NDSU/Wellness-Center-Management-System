@@ -31,7 +31,9 @@ namespace Wellness_Center_Management_System.Services
         TrainerBusy,
         MemberBusy,
         WaiverRequired,
-        OutsideOperatingHours
+        OutsideOperatingHours,
+        // Rescheduling only: the appointment is missing, already started or finished, or the user may not move it.
+        NotRescheduable
     }
 
     // Detail names the missing or expired waivers when the outcome is WaiverRequired, and the closed hours or date for OutsideOperatingHours.
@@ -64,11 +66,15 @@ namespace Wellness_Center_Management_System.Services
         private const int SlotStepMinutes = 30;
         private const int MaxWindowHours = 12;
 
-        // Matches AuthHelper, which grants the Admin role to staff whose Role is "Administrator".
+        // Only the system administrator: accounts, settings and the audit log. Matches AuthHelper's "Admin" role.
         public static Task<bool> IsAdminAsync(WellnessCenterContext db, int userId) =>
-            db.Staff.AnyAsync(s => s.UserId == userId && s.Role == "Administrator");
+            db.Staff.AnyAsync(s => s.UserId == userId && s.Role == RoleCatalog.Administrator);
 
-        // A trainer manages their own availability; an administrator manages anyone's.
+        // A manager or an administrator. Matches AuthHelper's "Manager" role.
+        public static Task<bool> IsManagerAsync(WellnessCenterContext db, int userId) =>
+            db.Staff.AnyAsync(s => s.UserId == userId && (s.Role == RoleCatalog.Administrator || s.Role == RoleCatalog.Manager));
+
+        // A trainer manages their own availability; a manager manages anyone's.
         public static async Task<bool> CanManageTrainerAsync(WellnessCenterContext db, int actingUserId, int trainerId)
         {
             var trainerExists = await db.Staff.AnyAsync(s => s.UserId == trainerId && s.Role.Contains("Trainer"));
@@ -77,7 +83,7 @@ namespace Wellness_Center_Management_System.Services
                 return false;
             }
 
-            return actingUserId == trainerId || await IsAdminAsync(db, actingUserId);
+            return actingUserId == trainerId || await IsManagerAsync(db, actingUserId);
         }
 
         // The slot, the trainer's other bookings, the trainer's own classes and the member's other bookings are all
@@ -157,15 +163,8 @@ namespace Wellness_Center_Management_System.Services
                 return new BookingResult(BookingOutcome.MemberBusy);
             }
 
-            var appointment = new TrainerAppointment
-            {
-                MemberId = memberId,
-                TrainerId = trainerId,
-                DateTime = start,
-                DurationMinutes = durationMinutes,
-                SessionType = sessionType,
-                Status = TrainerAppointmentStatus.Scheduled
-            };
+            var appointment = new TrainerAppointment();
+            appointment.ScheduleAppointment(memberId, trainerId, start, durationMinutes, sessionType);
             db.TrainerAppointments.Add(appointment);
             await db.SaveChangesAsync();
             await NotificationEvents.QueueAppointmentBookedAsync(db, appointment);
@@ -242,7 +241,7 @@ namespace Wellness_Center_Management_System.Services
 
             var allowed = appointment.MemberId == actingUserId
                 || appointment.TrainerId == actingUserId
-                || await IsAdminAsync(db, actingUserId);
+                || await IsManagerAsync(db, actingUserId);
             if (!allowed)
             {
                 return AppointmentOutcome.NotAllowed;
@@ -264,7 +263,85 @@ namespace Wellness_Center_Management_System.Services
             return AppointmentOutcome.Done;
         }
 
-        // Only the trainer (or an administrator) records a session as completed, and only once it has started.
+        // Moves a scheduled appointment to a new time, with the same checks as a new booking. The appointment's own
+        // current slot doesn't count as a conflict. Members move their own, trainers theirs, and managers any.
+        public static async Task<BookingResult> RescheduleAsync(
+            WellnessCenterContext db, int appointmentId, int actingUserId, DateTime newStart, int durationMinutes)
+        {
+            if (!TrainerSessionTypes.Durations.Contains(durationMinutes))
+            {
+                return new BookingResult(BookingOutcome.InvalidDuration);
+            }
+
+            if (newStart <= DateTime.Now)
+            {
+                return new BookingResult(BookingOutcome.InPast);
+            }
+
+            var newEnd = newStart.AddMinutes(durationMinutes);
+
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+
+            var appointment = await db.TrainerAppointments.FirstOrDefaultAsync(a => a.AppointmentId == appointmentId);
+            if (appointment is null || appointment.Status != TrainerAppointmentStatus.Scheduled || appointment.DateTime <= DateTime.Now)
+            {
+                return new BookingResult(BookingOutcome.NotRescheduable);
+            }
+
+            var allowed = appointment.MemberId == actingUserId
+                || appointment.TrainerId == actingUserId
+                || await IsManagerAsync(db, actingUserId);
+            if (!allowed)
+            {
+                return new BookingResult(BookingOutcome.NotRescheduable);
+            }
+
+            var participation = await PolicyService.CheckParticipationAsync(db, appointment.MemberId);
+            if (!participation.Allowed)
+            {
+                return new BookingResult(BookingOutcome.WaiverRequired, null, participation.Describe());
+            }
+
+            var open = await FacilityService.CheckFacilityOpenForBookingAsync(db, newStart, newEnd);
+            if (!open.Open)
+            {
+                return new BookingResult(BookingOutcome.OutsideOperatingHours, null, open.Reason);
+            }
+
+            var trainerId = appointment.TrainerId;
+            var insideWindow = await db.TrainerAvailabilities.AnyAsync(a =>
+                a.TrainerId == trainerId && a.StartTime <= newStart && a.EndTime >= newEnd);
+            if (!insideWindow)
+            {
+                return new BookingResult(BookingOutcome.OutsideAvailability);
+            }
+
+            var trainerBusy =
+                await OverlapsScheduledAppointmentAsync(
+                    db.TrainerAppointments.Where(a => a.TrainerId == trainerId && a.AppointmentId != appointmentId), newStart, newEnd)
+                || await db.ProgramSessions.AnyAsync(s => s.InstructorId == trainerId && s.StartTime < newEnd && s.EndTime > newStart);
+            if (trainerBusy)
+            {
+                return new BookingResult(BookingOutcome.TrainerBusy);
+            }
+
+            var memberId = appointment.MemberId;
+            if (await OverlapsScheduledAppointmentAsync(
+                    db.TrainerAppointments.Where(a => a.MemberId == memberId && a.AppointmentId != appointmentId), newStart, newEnd))
+            {
+                return new BookingResult(BookingOutcome.MemberBusy);
+            }
+
+            var previousStart = appointment.DateTime;
+            appointment.Reschedule(newStart, durationMinutes);
+            await NotificationEvents.QueueAppointmentRescheduledAsync(db, appointment, previousStart);
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            return new BookingResult(BookingOutcome.Booked, appointment.AppointmentId);
+        }
+
+        // Only the trainer (or a manager) records a session as completed, and only once it has started.
         public static async Task<AppointmentOutcome> CompleteAppointmentAsync(
             WellnessCenterContext db, int appointmentId, int actingUserId)
         {
@@ -274,7 +351,7 @@ namespace Wellness_Center_Management_System.Services
                 return AppointmentOutcome.NotFound;
             }
 
-            if (appointment.TrainerId != actingUserId && !await IsAdminAsync(db, actingUserId))
+            if (appointment.TrainerId != actingUserId && !await IsManagerAsync(db, actingUserId))
             {
                 return AppointmentOutcome.NotAllowed;
             }
@@ -351,7 +428,7 @@ namespace Wellness_Center_Management_System.Services
         }
 
         public static async Task<bool> UpdateTrainerInfoAsync(
-            WellnessCenterContext db, int actingUserId, int trainerId, string? bio, string? specialties)
+            WellnessCenterContext db, int actingUserId, int trainerId, string? bio, string? specialties, string? certification = null)
         {
             if (!await CanManageTrainerAsync(db, actingUserId, trainerId))
             {
@@ -361,6 +438,7 @@ namespace Wellness_Center_Management_System.Services
             var trainer = await db.Staff.FirstAsync(s => s.UserId == trainerId);
             trainer.Bio = string.IsNullOrWhiteSpace(bio) ? null : bio.Trim();
             trainer.Specialties = string.IsNullOrWhiteSpace(specialties) ? null : specialties.Trim();
+            trainer.UpdateCertification(string.IsNullOrWhiteSpace(certification) ? null : certification.Trim());
             await db.SaveChangesAsync();
             return true;
         }

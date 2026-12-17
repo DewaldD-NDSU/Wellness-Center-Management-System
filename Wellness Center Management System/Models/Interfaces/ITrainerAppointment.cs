@@ -12,7 +12,7 @@ namespace Wellness_Center_Management_System.Models.Interfaces
         string SessionType { get; set; }
         TrainerAppointmentStatus Status { get; set; }
 
-        void ScheduleAppointment();
+        void ScheduleAppointment(int memberId, int trainerId, DateTime dateTime, int durationMinutes, string sessionType);
         void Reschedule(DateTime dateTime, int durationMinutes);
         void CancelAppointment();
         void CompleteSession();

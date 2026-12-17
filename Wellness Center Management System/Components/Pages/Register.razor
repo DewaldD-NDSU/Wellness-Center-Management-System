@@ -131,14 +131,11 @@
 		// Self-registration always creates a Member; staff/admin accounts are created by an admin.
 		var member = new Member
 		{
-			Name = Input.Name.Trim(),
-			Email = email,
-			Phone = string.IsNullOrWhiteSpace(Input.Phone) ? null : Input.Phone.Trim(),
 			DateOfBirth = Input.DateOfBirth!.Value.Date,
-			CreatedAt = DateTime.UtcNow,
 			UserType = "Member",
 			MembershipStatus = MemberMembershipStatus.Active
 		};
+		member.CreateAccount(Input.Name.Trim(), email, string.IsNullOrWhiteSpace(Input.Phone) ? null : Input.Phone.Trim());
 		member.PasswordHash = PasswordHasher.HashPassword(member, Input.Password);
 
 		db.Members.Add(member);
@@ -176,7 +173,7 @@
 		[StringLength(254)]
 		public string Email { get; set; } = string.Empty;
 
-		[Phone]
+		[OptionalPhone]
 		[StringLength(20)]
 		public string? Phone { get; set; }
 

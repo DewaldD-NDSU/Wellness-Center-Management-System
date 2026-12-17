@@ -39,30 +39,28 @@ namespace Wellness_Center_Management_System.Models
         // When this signature stops counting. Null means it does not expire.
         public DateTime? ExpiresAt { get; set; }
 
-        public void RecordSignature(string digitalSignatureToken)
+        // Stamps the signature: who signed, the name typed, the fingerprint of what was signed, and when it lapses.
+        public void RecordSignature(int signedByUserId, string signatureName, string digitalSignatureToken, DateTime signedAtUtc, DateTime? expiresAt)
         {
+            SignedByUserId = signedByUserId;
+            SignatureName = signatureName;
             DigitalSignatureToken = digitalSignatureToken;
-            SignedTimestamp = DateTime.UtcNow;
+            SignedTimestamp = signedAtUtc;
+            ExpiresAt = expiresAt;
         }
 
-        public void VerifyConsent()
-        {
-            if (SignedTimestamp != null && !string.IsNullOrEmpty(DigitalSignatureToken))
-            {
-                // Logic to verify the digital signature and ensure the consent is valid.
-            }
+        // A consent only counts once it has been signed; a record without a timestamp is a blank, not a consent.
+        public bool VerifyConsent() => SignedTimestamp is not null;
 
-            else
-            {
-                throw new InvalidOperationException("Consent has not been signed or verified.");
-            }
-
-
-        }
-
-        public void GetActiveWaiver()
-        {
-            // Logic to retrieve the most recent active waiver for the member, if applicable.
-        }
+        // Treats this consent as the question "which signature is currently on file for this person and document type?"
+        // and returns the newest verified one from the given history, or null when none was ever signed.
+        public PolicyConsent? GetActiveWaiver(IEnumerable<PolicyConsent> history) =>
+            history
+                .Where(c => c.MemberId == MemberId
+                    && string.Equals(c.DocumentType, DocumentType, StringComparison.OrdinalIgnoreCase)
+                    && c.VerifyConsent())
+                .OrderByDescending(c => c.SignedTimestamp)
+                .ThenByDescending(c => c.ConsentId)
+                .FirstOrDefault();
     }
 }

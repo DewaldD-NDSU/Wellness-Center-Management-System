@@ -50,9 +50,8 @@ namespace Wellness_Center_Management_System.Models
             EmergencyContactPhone = phone;
         }
 
-        public void GetHouseholdRoster()
-        {
-            //Apply logic to retrieve and return the list of household members, including the primary guardian and dependents.
-        }
+        // Everyone in the household: the primary guardian first, then the dependents.
+        public IReadOnlyList<int> GetHouseholdRoster() =>
+            DependentMemberIds.Where(id => id != PrimaryGuardianId).Distinct().Prepend(PrimaryGuardianId).ToList();
     }
 }

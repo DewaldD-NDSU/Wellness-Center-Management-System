@@ -18,7 +18,7 @@ namespace Wellness_Center_Management_System.Models
         [StringLength(254)]
         public string Email { get; set; } = string.Empty;
 
-        [Phone]
+        [OptionalPhone]
         [StringLength(20)]
         public string? Phone { get; set; }
 

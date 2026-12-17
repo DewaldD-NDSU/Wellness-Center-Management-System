@@ -30,32 +30,21 @@ namespace Wellness_Center_Management_System.Models
         // The staff member (organizer or administrator) who recorded this entry. Null for older records.
         public int? RecordedByStaffId { get; set; }
 
-        // In-memory only (a private field, not persisted by EF).
-        Dictionary<DateTime, List<AttendanceLog>> attendanceHistory = new Dictionary<DateTime, List<AttendanceLog>>();
-
-        //Creates and records a new attendance log entry for a participant in a session.
+        // Fills in this log for a participant in a session.
         public void RecordAttendance(int participantId, int sessionId, DateTime checkInTimestamp, string entryMethod, AttendanceStatus status)
         {
-            AttendanceLog log = new AttendanceLog
-            {
-                ParticipantId = participantId,
-                SessionId = sessionId,
-                CheckInTimestamp = checkInTimestamp,
-                EntryMethod = entryMethod,
-                Status = status
-            };
+            ParticipantId = participantId;
+            SessionId = sessionId;
+            CheckInTimestamp = checkInTimestamp;
+            EntryMethod = entryMethod;
+            Status = status;
+        }
 
-            if (!attendanceHistory.ContainsKey(checkInTimestamp))
-            {
-                attendanceHistory[checkInTimestamp] = new List<AttendanceLog>();
-            }
-            attendanceHistory[checkInTimestamp].Add(log);
-        }
         public void MarkNoShow() => Status = AttendanceStatus.NoShow;
-        public void GetAttendanceHistory()
-        {
-            //Apply logic to retrieve and return the attendance history for the participant.
-        }
+
+        // This participant's entries out of the given logs, oldest first.
+        public List<AttendanceLog> GetAttendanceHistory(IEnumerable<AttendanceLog> logs) =>
+            logs.Where(l => l.ParticipantId == ParticipantId).OrderBy(l => l.CheckInTimestamp).ThenBy(l => l.LogId).ToList();
     }
 
     public enum AttendanceStatus

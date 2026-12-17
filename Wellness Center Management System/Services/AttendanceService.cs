@@ -62,7 +62,7 @@ namespace Wellness_Center_Management_System.Services
         public static bool IsWithinRecordingWindow(ProgramSession session, DateTime now) =>
             now >= session.StartTime - CheckInLeadTime && now <= session.EndTime + RecordingGrace;
 
-        // Only the session's assigned instructor (its organizer) or an administrator may record or edit its attendance.
+        // Only the session's assigned instructor (its organizer) or a manager may record or edit its attendance.
         public static async Task<bool> CanOrganizeAsync(WellnessCenterContext db, int actingUserId, int sessionId)
         {
             if (!await db.Staff.AnyAsync(s => s.UserId == actingUserId))
@@ -71,7 +71,7 @@ namespace Wellness_Center_Management_System.Services
             }
 
             return await db.ProgramSessions.AnyAsync(s => s.SessionId == sessionId && s.InstructorId == actingUserId)
-                || await TrainerBookingService.IsAdminAsync(db, actingUserId);
+                || await TrainerBookingService.IsManagerAsync(db, actingUserId);
         }
 
         // Smaller groups for younger children and for anything in the pool.
@@ -140,14 +140,38 @@ namespace Wellness_Center_Management_System.Services
         // The roster is everyone with a confirmed reservation plus anyone who already has an attendance entry.
         public static async Task<List<RosterEntry>> GetRosterAsync(WellnessCenterContext db, int sessionId)
         {
-            var confirmedIds = await db.Reservations.AsNoTracking()
-                .Where(r => r.ProgramSessionId == sessionId && r.Status == ReservationStatus.Confirmed)
-                .Select(r => r.MemberId)
-                .ToListAsync();
+            var session = await db.ProgramSessions.AsNoTracking().FirstOrDefaultAsync(s => s.SessionId == sessionId);
+            if (session is null)
+            {
+                return new List<RosterEntry>();
+            }
+
             var logs = await LoadLatestLogsAsync(db, sessionId);
 
-            var ids = confirmedIds.Union(logs.Keys).ToList();
-            return await BuildEntriesAsync(db, ids, confirmedIds.ToHashSet(), logs);
+            // Everyone holding a spot or a waitlist place goes on the session's roster; waitlisted people who never
+            // came are taken off again, since they were never attending.
+            var booked = await (
+                from r in db.Reservations.AsNoTracking()
+                join m in db.Members.AsNoTracking() on r.MemberId equals m.UserId
+                where r.ProgramSessionId == sessionId
+                    && (r.Status == ReservationStatus.Confirmed || r.Status == ReservationStatus.Waitlisted)
+                select new { r.Status, Member = m }
+            ).ToListAsync();
+
+            var confirmedIds = booked.Where(b => b.Status == ReservationStatus.Confirmed).Select(b => b.Member.UserId).ToHashSet();
+            foreach (var entry in booked)
+            {
+                session.AddToRoster(entry.Member);
+            }
+
+            foreach (var entry in booked.Where(b => b.Status == ReservationStatus.Waitlisted && !logs.ContainsKey(b.Member.UserId)))
+            {
+                session.RemoveFromRoster(entry.Member);
+            }
+
+            // Walk-ins with an attendance entry but no reservation are not in the roster yet; BuildEntriesAsync loads them by id.
+            var ids = session.GetRoster().Keys.Union(logs.Keys).ToList();
+            return await BuildEntriesAsync(db, ids, confirmedIds, logs);
         }
 
         // Active members who could be added to this session's attendance without being registered: dependents for youth
@@ -250,21 +274,28 @@ namespace Wellness_Center_Management_System.Services
                 .Where(r => r.ProgramSessionId == sessionId && r.Status == ReservationStatus.Confirmed && ids.Contains(r.MemberId))
                 .Select(r => r.MemberId)
                 .ToListAsync()).ToHashSet();
-            var existing = (await db.AttendanceLogs
+            var sessionLogs = await db.AttendanceLogs
                 .Where(l => l.SessionId == sessionId && ids.Contains(l.ParticipantId))
                 .OrderBy(l => l.LogId)
-                .ToListAsync())
-                .GroupBy(l => l.ParticipantId)
-                .ToDictionary(g => g.Key, g => g.Last());
+                .ToListAsync();
 
             var now = DateTime.UtcNow;
             foreach (var mark in latest)
             {
-                if (existing.TryGetValue(mark.ParticipantId, out var log))
+                var log = new AttendanceLog { ParticipantId = mark.ParticipantId }.GetAttendanceHistory(sessionLogs).LastOrDefault();
+                if (log is not null)
                 {
                     if (log.Status != mark.Status)
                     {
-                        log.Status = mark.Status;
+                        if (mark.Status == AttendanceStatus.NoShow)
+                        {
+                            log.MarkNoShow();
+                        }
+                        else
+                        {
+                            log.Status = mark.Status;
+                        }
+
                         log.CheckInTimestamp = now;
                     }
 
@@ -279,16 +310,13 @@ namespace Wellness_Center_Management_System.Services
                     return AttendanceOutcome.InvalidParticipant;
                 }
 
-                db.AttendanceLogs.Add(new AttendanceLog
+                var newLog = new AttendanceLog
                 {
-                    ParticipantId = mark.ParticipantId,
-                    SessionId = sessionId,
-                    CheckInTimestamp = now,
-                    EntryMethod = unregistered ? WalkInEntryMethod : RosterEntryMethod,
-                    Status = mark.Status,
                     IsUnregistered = unregistered,
                     RecordedByStaffId = actingUserId
-                });
+                };
+                newLog.RecordAttendance(mark.ParticipantId, sessionId, now, unregistered ? WalkInEntryMethod : RosterEntryMethod, mark.Status);
+                db.AttendanceLogs.Add(newLog);
             }
 
             await db.SaveChangesAsync();

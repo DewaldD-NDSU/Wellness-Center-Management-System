@@ -14,8 +14,8 @@ namespace Wellness_Center_Management_System.Models.Interfaces
         string? ReceiptUrl { get; set; }
 
         void ApplyAdjustment(decimal amount);
-        void RefundTransaction();
-        void ProcessPayment();
+        void RefundTransaction(decimal amount);
+        void ProcessPayment(bool success, string? gatewayReference, string? failureReason);
         void GenerateReceipt();
     }
 }
