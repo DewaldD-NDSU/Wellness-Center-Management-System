@@ -1,204 +1,320 @@
-﻿@page "/guest-registration"
-@rendermode InteractiveServer
+@page "/guest-registration"
 
-@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
 @using Microsoft.EntityFrameworkCore
 @using Wellness_Center_Management_System.Data
 @using Wellness_Center_Management_System.Models
 @using Wellness_Center_Management_System.Services
+@using Wellness_Center_Management_System.Services.Payments
 
 @inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IPaymentGateway Gateway
+@inject NavigationManager Navigation
 
-<PageTitle>Guest Day Pass Registration</PageTitle>
+<PageTitle>Guest day pass</PageTitle>
 
-<div class="container mt-4">
-    <h2>Guest Day Pass Registration</h2>
-    <p>Register for a day at the Wellness Center.</p>
+<h1>Guest day pass</h1>
 
-    <div class="card p-4 mb-4">
-        <h4>Day Pass Price: $@DayPassPrice.ToString("F2")</h4>
+@if (isLoading)
+{
+	<p>Loading...</p>
+}
+else if (accountId is null)
+{
+	<p>
+		A day pass doesn't need a membership, but it does need a free member account to register under (it keeps your pass and receipt in one place).
+		Day pass price: <strong>@Price.ToString("C")</strong>.
+	</p>
+	<a class="btn btn-primary" href="@($"login?ReturnUrl={Uri.EscapeDataString("/guest-registration")}")">Sign in</a>
+	<a class="btn btn-outline-primary" href="@($"register?ReturnUrl={Uri.EscapeDataString("/guest-registration")}")">Create an account</a>
+}
+else if (!isMember)
+{
+	<p>Staff sell day passes from the <a href="front-desk">front desk</a>.</p>
+}
+else
+{
+	<p>
+		Day pass price: <strong>@Price.ToString("C")</strong>. You don't need a membership, and you can register a pass for a friend too.
+		Guests must be @MinAge or older. Passes are valid only on the chosen date.
+	</p>
 
-        @if (savedPass is null)
-        {
-            <EditForm Model="@guest" OnValidSubmit="RegisterGuest">
-                <DataAnnotationsValidator />
-                <ValidationSummary />
+	@if (!string.IsNullOrEmpty(message))
+	{
+		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")" role="alert">@message</div>
+	}
 
-                <div class="mb-3">
-                    <label class="form-label">Full Name</label>
-                    <InputText class="form-control"
-                               @bind-Value="guest.GuestName" />
-                    <ValidationMessage For="@(() => guest.GuestName)" />
-                </div>
+	@if (issued is not null)
+	{
+		<div class="border border-success rounded p-3 mb-4" style="max-width: 560px;">
+			<h2 class="h5">Your pass</h2>
+			<div class="display-6 font-monospace">@issued.PassCode</div>
+			<p class="mb-1">@issued.GuestName, @issued.VisitDate.ToString("dddd, MMM d, yyyy")</p>
+			<p class="mb-1">Status: <strong>@issued.PassStatus</strong></p>
+			<p class="small text-muted mb-0">Enter this code at the <a href="entrance">entrance reader</a> on your visit date, or give it to the front desk.</p>
+		</div>
+	}
 
-                <div class="mb-3">
-                    <label class="form-label">Email</label>
-                    <InputText class="form-control"
-                               @bind-Value="guest.Email" />
-                    <ValidationMessage For="@(() => guest.Email)" />
-                </div>
+	@if (payingPass is not null)
+	{
+		<h2 class="h5">Pay for the pass for @payingPass.GuestName (@payingPass.VisitDate.ToString("MMM d"))</h2>
+		<p>Amount due: @payingPass.Amount.ToString("C")</p>
+		<CardForm Card="card" Busy="busy" SubmitLabel="@($"Pay {payingPass.Amount:C}")" Submit="PayExistingAsync" Cancel="CancelPay" />
+	}
+	else if (!showCard)
+	{
+		<h2 class="h5">Guest details</h2>
+		<div style="max-width: 560px;">
+			<div class="mb-2">
+				<label class="form-label" for="gName">Guest's full name</label>
+				<input id="gName" class="form-control" maxlength="100" @bind="name" />
+			</div>
+			<div class="mb-2">
+				<label class="form-label" for="gEmail">Email</label>
+				<input id="gEmail" class="form-control" type="email" maxlength="254" @bind="email" />
+			</div>
+			<div class="mb-2">
+				<label class="form-label" for="gPhone">Phone (optional)</label>
+				<input id="gPhone" class="form-control" maxlength="20" @bind="phone" />
+			</div>
+			<div class="row g-2 mb-2">
+				<div class="col-6">
+					<label class="form-label" for="gDob">Date of birth</label>
+					<input id="gDob" class="form-control" type="date" max="@DateTime.Today.ToString("yyyy-MM-dd")" @bind="dateOfBirth" />
+				</div>
+				<div class="col-6">
+					<label class="form-label" for="gVisit">Visit date</label>
+					<input id="gVisit" class="form-control" type="date" min="@DateTime.Today.ToString("yyyy-MM-dd")" @bind="visitDate" />
+				</div>
+			</div>
+			<button type="button" class="btn btn-link btn-sm px-0 mb-3" @onclick="ClearGuest">I'm registering someone else</button>
 
-                <div class="mb-3">
-                    <label class="form-label">Phone Number</label>
-                    <InputText class="form-control"
-                               @bind-Value="guest.Phone" />
-                    <ValidationMessage For="@(() => guest.Phone)" />
-                </div>
+			<h2 class="h5">Waiver</h2>
+			<div class="border rounded p-2 mb-2 small bg-light">@GuestPassService.WaiverText</div>
+			<div class="form-check mb-2">
+				<input class="form-check-input" type="checkbox" id="gWaiver" @bind="waiverAccepted" />
+				<label class="form-check-label" for="gWaiver">The guest has read and accepts this waiver.</label>
+			</div>
+			<div class="mb-3">
+				<label class="form-label" for="gSign">The guest types their full name to sign</label>
+				<input id="gSign" class="form-control" maxlength="100" autocomplete="off" @bind="signature" />
+			</div>
 
-                <div class="mb-3">
-                    <label class="form-label">Visit Date</label>
-                    <InputDate class="form-control"
-                               @bind-Value="guest.VisitDate"
-                               min="@DateTime.Today.ToString("yyyy-MM-dd")"
-                               Type="InputDateType.Date" />
-                </div>
+			<button class="btn btn-primary" disabled="@busy" @onclick="ContinueAsync">Continue to payment (@Price.ToString("C"))</button>
+		</div>
+	}
+	else
+	{
+		<h2 class="h5">Pay for @name's pass on @visitDate.ToString("MMM d, yyyy")</h2>
+		<p>Fee: @Price.ToString("C"). The card is charged by the payment gateway; card details are never stored.</p>
+		<CardForm Card="card" Busy="busy" SubmitLabel="@($"Pay {Price:C} and get my pass")" Submit="PayAndIssueAsync" Cancel="BackToDetails" />
+	}
 
-                <hr />
-
-                <h5>Waiver Acknowledgment</h5>
-                <p>
-                    By registering, you acknowledge that you have reviewed
-                    and agree to the Wellness Center's policies and waiver.
-                </p>
-
-                <div class="form-check mb-3">
-                    <input class="form-check-input"
-                           type="checkbox"
-                           id="waiver"
-                           @bind="waiverAccepted" />
-
-                    <label class="form-check-label" for="waiver">
-                        I acknowledge and agree to the waiver.
-                    </label>
-                </div>
-
-                <div class="mb-3">
-                    <label class="form-label">Type Your Full Name as Acknowledgment</label>
-                    <InputText class="form-control"
-                               @bind-Value="signatureName" />
-                </div>
-
-                <hr />
-
-                <h5>Payment Summary</h5>
-                <p>Guest Day Pass: $@DayPassPrice.ToString("F2")</p>
-                <p>Payment Status: Pending</p>
-                <p class="text-muted">
-                </p>
-
-                <button type="submit"
-                        class="btn btn-primary"
-                        disabled="@isSaving">
-                    @(isSaving ? "Registering..." : "Register Guest")
-                </button>
-            </EditForm>
-        }
-        else
-        {
-            <div class="alert alert-success">
-                <h4>Registration Successful!</h4>
-                <p>Your guest registration has been saved.</p>
-                <p><strong>Name:</strong> @savedPass.GuestName</p>
-                <p><strong>Visit Date:</strong> @savedPass.VisitDate.ToString("MMMM dd, yyyy")</p>
-                <p><strong>Pass Code:</strong> @savedPass.PassCode</p>
-                <p><strong>Pass Status:</strong> @savedPass.PassStatus</p>
-                <p><strong>Payment Status:</strong> @savedPass.PaymentStatus</p>
-                <p><strong>Amount Due:</strong> $@savedPass.Amount.ToString("F2")</p>
-                <p class="text-muted">
-                    Your pass is not active until payment is completed.
-                </p>
-            </div>
-        }
-
-        @if (!string.IsNullOrEmpty(message))
-        {
-            <div class="alert alert-danger mt-3">
-                @message
-            </div>
-        }
-    </div>
-</div>
+	<h2 class="h4 mt-4">Passes I registered</h2>
+	@if (passes.Count == 0)
+	{
+		<p>None yet.</p>
+	}
+	else
+	{
+		<table class="table table-sm" style="max-width: 800px;">
+			<thead>
+				<tr><th scope="col">Guest</th><th scope="col">Date</th><th scope="col">Code</th><th scope="col">Status</th><th scope="col">Payment</th><th scope="col"></th></tr>
+			</thead>
+			<tbody>
+				@foreach (var pass in passes)
+				{
+					<tr>
+						<td>@pass.GuestName</td>
+						<td>@pass.VisitDate.ToString("MMM d, yyyy")</td>
+						<td class="font-monospace">@pass.PassCode</td>
+						<td>@pass.PassStatus</td>
+						<td>@pass.PaymentStatus</td>
+						<td>
+							@if (pass.PassStatus == GuestDayPassStatus.Pending && pass.PaymentStatus != BillingPaymentStatus.Paid)
+							{
+								<button class="btn btn-sm btn-outline-primary" @onclick="() => StartPay(pass)">Pay now</button>
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	}
+}
 
 @code {
-    private GuestDayPass guest = new()
-    {
-        VisitDate = DateTime.Today
-    };
+	private bool isLoading = true;
+	private bool busy;
+	private bool isMember;
+	private int? accountId;
+	private Member? account;
 
-    private static decimal DayPassPrice => FacilityRules.Decimal(SettingCatalog.GuestPrice);
+	private string name = string.Empty;
+	private string email = string.Empty;
+	private string phone = string.Empty;
+	private DateTime? dateOfBirth;
+	private DateTime visitDate = DateTime.Today;
+	private bool waiverAccepted;
+	private string signature = string.Empty;
 
-    private bool waiverAccepted;
-    private string signatureName = string.Empty;
-    private bool isSaving;
+	private bool showCard;
+	private readonly CardEntry card = new();
+	private GuestDayPass? payingPass;
+	private GuestDayPass? issued;
+	private List<GuestDayPass> passes = new();
+	private string message = string.Empty;
+	private bool messageIsError;
 
-    private GuestDayPass? savedPass;
-    private string message = string.Empty;
+	private static decimal Price => FacilityRules.Decimal(SettingCatalog.GuestPrice);
+	private static int MinAge => FacilityRules.Int(SettingCatalog.GuestMinAge);
 
-    private async Task RegisterGuest()
-    {
-        message = string.Empty;
+	protected override async Task OnInitializedAsync()
+	{
+		var auth = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		if (int.TryParse(auth.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+		{
+			accountId = userId;
+			await using var db = await DbFactory.CreateDbContextAsync();
+			account = await db.Members.AsNoTracking().FirstOrDefaultAsync(m => m.UserId == userId);
+			isMember = account is not null;
+			if (account is not null)
+			{
+				name = account.Name;
+				email = account.Email;
+				phone = account.Phone ?? string.Empty;
+				dateOfBirth = AgeHelper.HasDateOfBirth(account.DateOfBirth) ? account.DateOfBirth.Date : null;
+				card.Reset(account.Name);
+				await GuestPassService.ExpireStaleAsync(db);
+				passes = await GuestPassService.GetPassesForAccountAsync(db, userId);
+			}
+		}
 
-        if (guest.VisitDate.Date < DateTime.Today)
-        {
-            message = "Please select today or a future visit date.";
-            return;
-        }
+		isLoading = false;
+	}
 
-        if (!waiverAccepted)
-        {
-            message = "You must acknowledge the waiver before registering.";
-            return;
-        }
+	private void ClearGuest()
+	{
+		name = email = phone = signature = string.Empty;
+		dateOfBirth = null;
+		waiverAccepted = false;
+	}
 
-        if (string.IsNullOrWhiteSpace(signatureName) ||
-            !string.Equals(
-                signatureName.Trim(),
-                guest.GuestName.Trim(),
-                StringComparison.OrdinalIgnoreCase))
-        {
-            message = "Please type your full name to match the guest name.";
-            return;
-        }
+	private GuestPassRequest BuildRequest() =>
+		new(name, email, phone, dateOfBirth, visitDate, waiverAccepted, signature);
 
-        isSaving = true;
+	private void Say(string text, bool error)
+	{
+		message = text;
+		messageIsError = error;
+	}
 
-        try
-        {
-            await using var db =
-                await DbFactory.CreateDbContextAsync();
+	private async Task ContinueAsync()
+	{
+		busy = true;
+		try
+		{
+			issued = null;
+			await using var db = await DbFactory.CreateDbContextAsync();
+			await GuestPassService.ExpireStaleAsync(db);
+			var problem = await GuestPassService.CheckEligibilityAsync(db, BuildRequest());
+			if (problem is not null)
+			{
+				Say(problem, true);
+				return;
+			}
 
-            var limits = await FacilityService.CheckGuestVisitAsync(db, guest.Email, guest.VisitDate);
-            if (!limits.Allowed)
-            {
-                message = limits.Reason ?? "Guest passes aren't available for that date.";
-                return;
-            }
+			message = string.Empty;
+			showCard = true;
+		}
+		finally
+		{
+			busy = false;
+		}
+	}
 
-            guest.Amount = DayPassPrice;
-            guest.PaymentStatus = BillingPaymentStatus.Pending;
-            guest.PassStatus = GuestDayPassStatus.Pending;
+	private void BackToDetails()
+	{
+		card.Clear();
+		showCard = false;
+	}
 
-            guest.WaiverDocumentType = "Guest Day Pass Waiver";
-            guest.WaiverVersion = "1.0";
+	private async Task PayAndIssueAsync()
+	{
+		if (accountId is not int id)
+		{
+			return;
+		}
 
-            // Records the typed-name acknowledgment.
-            // This is not cryptographic signature verification.
-            guest.RecordWaiverSignature(
-                $"Typed-name acknowledgment: {signatureName.Trim()}");
+		busy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var result = await GuestPassService.RegisterAndPayAsync(db, Gateway, id, null, BuildRequest(), card.ToDetails());
+			card.Clear();
+			Say(result.Message, !result.Succeeded);
 
-            db.GuestDayPasses.Add(guest);
+			if (result.Outcome == GuestPassOutcome.Invalid)
+			{
+				// Nothing was saved, so stay on the payment step so the card can be corrected.
+				return;
+			}
 
-            await db.SaveChangesAsync();
+			issued = result.Pass;
+			showCard = false;
+			if (result.Succeeded)
+			{
+				ClearGuest();
+			}
 
-            savedPass = guest;
-        }
-        catch (Exception ex)
-        {
-            message = $"Registration failed: {ex.Message}";
-        }
-        finally
-        {
-            isSaving = false;
-        }
-    }
+			passes = await GuestPassService.GetPassesForAccountAsync(db, id);
+		}
+		finally
+		{
+			busy = false;
+		}
+	}
+
+	private void StartPay(GuestDayPass pass)
+	{
+		message = string.Empty;
+		issued = null;
+		payingPass = pass;
+		card.Reset(account?.Name);
+	}
+
+	private void CancelPay()
+	{
+		card.Clear();
+		payingPass = null;
+	}
+
+	private async Task PayExistingAsync()
+	{
+		if (accountId is not int id || payingPass is null)
+		{
+			return;
+		}
+
+		busy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var result = await GuestPassService.PayAsync(db, Gateway, id, null, payingPass.GuestDayPassId, card.ToDetails());
+			card.Clear();
+			Say(result.Message, !result.Succeeded);
+			if (result.Outcome != GuestPassOutcome.Invalid)
+			{
+				issued = result.Pass;
+				payingPass = null;
+			}
+
+			passes = await GuestPassService.GetPassesForAccountAsync(db, id);
+		}
+		finally
+		{
+			busy = false;
+		}
+	}
 }

@@ -1,0 +1,160 @@
+@page "/my-access"
+@attribute [Authorize(Roles = "Member")]
+@implements IDisposable
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>My access</PageTitle>
+
+<h1>My access</h1>
+
+@if (isLoading)
+{
+	<p>Loading...</p>
+}
+else if (member is null)
+{
+	<p class="text-danger">Your member account couldn't be found.</p>
+}
+else
+{
+	<p>Use any of these at the <a href="entrance">entrance reader</a>. Only you can see this page.</p>
+
+	@if (reasons.Count == 0)
+	{
+		<div class="alert alert-success" style="max-width: 560px;">You're cleared to check in.</div>
+	}
+	else
+	{
+		<div class="alert alert-warning" style="max-width: 560px;">
+			You can't be checked in right now:
+			<ul class="mb-0">
+				@foreach (var reason in reasons)
+				{
+					<li>@reason</li>
+				}
+			</ul>
+			<a href="policies">Review and sign your waivers</a>
+		</div>
+	}
+
+	<table class="table table-sm" style="max-width: 560px;">
+		<tbody>
+			<tr>
+				<th scope="row">Membership card</th>
+				<td>@(string.IsNullOrEmpty(member.AccessCardId) ? "No card on file. Ask the front desk." : member.AccessCardId)</td>
+			</tr>
+			<tr>
+				<th scope="row">Key fob</th>
+				<td>@(string.IsNullOrEmpty(member.KeyFobId) ? "No key fob on file. Ask the front desk." : member.KeyFobId)</td>
+			</tr>
+			<tr>
+				<th scope="row">Membership</th>
+				<td>@member.MembershipStatus</td>
+			</tr>
+		</tbody>
+	</table>
+
+	<div class="border rounded p-3 mb-3 text-center" style="max-width: 560px;">
+		<h2 class="h6">Digital ID</h2>
+		<div class="display-6 font-monospace" aria-live="off">@digitalId</div>
+		<div class="progress mt-2" role="progressbar" aria-label="Time left on this code" aria-valuenow="@secondsLeft" aria-valuemin="0" aria-valuemax="60">
+			<div class="progress-bar" style="width: @(secondsLeft * 100 / 60)%"></div>
+		</div>
+		<small class="text-muted">This code changes every minute. Hold it up to the reader or type it at the entrance.</small>
+	</div>
+
+	<h2 class="h4">My recent visits</h2>
+	@if (visits.Count == 0)
+	{
+		<p>No visits recorded yet.</p>
+	}
+	else
+	{
+		<table class="table table-sm" style="max-width: 720px;">
+			<thead>
+				<tr><th scope="col">When</th><th scope="col">Used</th><th scope="col">Result</th></tr>
+			</thead>
+			<tbody>
+				@foreach (var visit in visits)
+				{
+					<tr>
+						<td>@BillingService.ToLocal(visit.Entry.Timestamp).ToString("ddd MMM d, h:mm tt")</td>
+						<td>@CredentialName(visit.Entry.Credential)</td>
+						<td>
+							@if (visit.Entry.Granted)
+							{
+								<span class="badge bg-success">Checked in</span>
+							}
+							else
+							{
+								<span class="badge bg-danger">Denied</span> <span class="small">@visit.Entry.DenialReason</span>
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	}
+}
+
+@code {
+	private bool isLoading = true;
+	private Member? member;
+	private List<string> reasons = new();
+	private List<CheckInRow> visits = new();
+	private string digitalId = string.Empty;
+	private int secondsLeft;
+	private Timer? timer;
+
+	protected override async Task OnInitializedAsync()
+	{
+		var auth = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		if (int.TryParse(auth.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			member = await db.Members.AsNoTracking().FirstOrDefaultAsync(m => m.UserId == userId);
+			if (member is not null)
+			{
+				reasons = await CheckInService.EvaluateMemberAsync(db, member, DateTime.Now);
+				visits = await CheckInService.GetRecentAsync(db, 10, userId);
+			}
+		}
+
+		RefreshCode();
+		isLoading = false;
+		timer = new Timer(_ => InvokeAsync(() =>
+		{
+			RefreshCode();
+			StateHasChanged();
+		}), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+	}
+
+	private void RefreshCode()
+	{
+		if (member is null)
+		{
+			return;
+		}
+
+		(digitalId, secondsLeft) = CheckInService.GenerateDigitalId(member.UserId);
+	}
+
+	private static string CredentialName(CredentialType type) => type switch
+	{
+		CredentialType.Card => "Card",
+		CredentialType.KeyFob => "Key fob",
+		CredentialType.DigitalId => "Digital ID",
+		CredentialType.GuestPass => "Guest pass",
+		_ => "Front desk"
+	};
+
+	public void Dispose() => timer?.Dispose();
+}

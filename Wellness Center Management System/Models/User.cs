@@ -24,6 +24,10 @@ namespace Wellness_Center_Management_System.Models
         [StringLength(50)]
         public string? AccessCardId { get; set; }
 
+        // The key fob's id as read by the reader. Unique when set.
+        [StringLength(50)]
+        public string? KeyFobId { get; set; }
+
         // Never serialized into persisted component state sent to the browser.
         [System.Text.Json.Serialization.JsonIgnore]
         public string? PasswordHash { get; set; }

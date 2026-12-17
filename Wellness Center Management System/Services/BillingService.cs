@@ -28,7 +28,8 @@ namespace Wellness_Center_Management_System.Services
     // What the desk chose to collect. The amount is never part of the request: it is worked out on the server.
     public sealed record PaySource(PayKind Kind, int? ReservationId = null, int? TransactionId = null);
 
-    public sealed record ChargeQuote(decimal Amount, string Description, BillingChargeType Type, int? ReservationId, int? TransactionId);
+    public sealed record ChargeQuote(
+        decimal Amount, string Description, BillingChargeType Type, int? ReservationId, int? TransactionId, int? GuestDayPassId = null);
 
     public sealed record UnpaidProgram(
         int ReservationId, int ParticipantId, string ParticipantName, string ServiceName, DateTime Start, decimal Price);
@@ -343,6 +344,7 @@ namespace Wellness_Center_Management_System.Services
                     ChargeType = quote.Type,
                     Description = quote.Description,
                     ReservationId = quote.ReservationId,
+                    GuestDayPassId = quote.GuestDayPassId,
                     BillingScheduleId = schedule?.ScheduleId,
                     RecordedByStaffId = staffId
                 };
@@ -364,6 +366,12 @@ namespace Wellness_Center_Management_System.Services
                 record.FailureReason = null;
                 record.AlertAcknowledgedAt = null;
                 record.AlertAcknowledgedByStaffId = null;
+
+                // A paid guest-pass fee turns the pass on in the same save as the payment.
+                if (record.GuestDayPassId is int guestPassId)
+                {
+                    await GuestPassService.MarkPaidAsync(db, guestPassId);
+                }
             }
             else
             {

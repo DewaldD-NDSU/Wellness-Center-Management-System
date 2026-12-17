@@ -31,6 +31,7 @@ namespace Wellness_Center_Management_System.Services
         public const string GuestMaxPerDay = "Guest.MaxPerDay";
         public const string GuestMaxPerEmailPerMonth = "Guest.MaxPerEmailPerMonth";
         public const string GuestMaxAdvanceDays = "Guest.MaxAdvanceDays";
+        public const string GuestMinAge = "Guest.MinAge";
 
         public const string EnforceHours = "Booking.EnforceOperatingHours";
         public const string CheckInLeadMinutes = "Attendance.CheckInLeadMinutes";
@@ -53,6 +54,7 @@ namespace Wellness_Center_Management_System.Services
             new(GuestMaxPerDay, "Guest passes", "Guests per day", "Most guest passes issued for one date (the guest limit for the facility).", SettingType.Whole, "50", 1, 1000),
             new(GuestMaxPerEmailPerMonth, "Guest passes", "Visits per guest per month", "Most passes one guest email can hold in a calendar month.", SettingType.Whole, "3", 1, 31),
             new(GuestMaxAdvanceDays, "Guest passes", "Book ahead (days)", "How far ahead a guest pass can be registered.", SettingType.Whole, "30", 0, 365),
+            new(GuestMinAge, "Guest passes", "Youngest guest (age)", "Guests younger than this can't get a day pass. Set to 0 for no limit.", SettingType.Whole, "18", 0, 100),
 
             new(EnforceHours, "Scheduling", "Enforce operating hours", "Appointments and guest visits must fall inside the posted hours and outside closures.", SettingType.Flag, "true"),
             new(CheckInLeadMinutes, "Scheduling", "Check-in opens before a session (minutes)", "Instructors can record attendance this long before a session starts.", SettingType.Whole, "60", 0, 240),

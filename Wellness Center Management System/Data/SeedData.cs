@@ -837,7 +837,154 @@ namespace Wellness_Center_Management_System.Data
             EnsureMaintenance(context);
             EnsurePolicies(context);
             EnsureFacilitySettings(context);
+            EnsureCheckInData(context);
         }
+
+        // Key fobs for the seeded members, a few guest passes (paid, unpaid after a declined card, expired) and some entry history,
+        // so the entrance reader, front desk and guest pass pages have something to show. Each part runs only once.
+        private static void EnsureCheckInData(WellnessCenterContext context)
+        {
+            foreach (var member in context.Members.Where(m => m.AccessCardId != null && m.AccessCardId.StartsWith("SEED-MEMBER-") && m.KeyFobId == null))
+            {
+                member.KeyFobId = member.AccessCardId!.Replace("SEED-MEMBER-", "SEED-FOB-");
+            }
+
+            context.SaveChanges();
+
+            var members = context.Members.AsNoTracking().ToDictionary(m => m.Email, m => m);
+            if (!members.ContainsKey("avery.johnson@example.com") || !members.ContainsKey("gray.thompson@example.com") || !members.ContainsKey("logan.jackson@example.com"))
+            {
+                return;
+            }
+
+            if (!context.GuestDayPasses.Any(p => p.MemberId != null))
+            {
+                const decimal price = 10.00m;
+                var today = DateTime.Today;
+                var passes = new[]
+                {
+                    // Paid and ready to use today, registered by an active member.
+                    NewSeedPass("Taylor Reed", "taylor.reed@example.com", "GP-TAYL-2345", today, GuestDayPassStatus.Active, BillingPaymentStatus.Paid,
+                        members["avery.johnson@example.com"].UserId, price, new DateTime(1992, 4, 12)),
+                    // Registered by a member whose own membership is inactive: a pass doesn't need a membership. The card was declined.
+                    NewSeedPass("Riley Quinn", "riley.quinn@example.com", "GP-RILY-6789", today, GuestDayPassStatus.Pending, BillingPaymentStatus.Failed,
+                        members["gray.thompson@example.com"].UserId, price, new DateTime(1988, 9, 30)),
+                    // A visit that already happened.
+                    NewSeedPass("Casey Ford", "casey.ford@example.com", "GP-CASY-4567", today.AddDays(-1), GuestDayPassStatus.Expired, BillingPaymentStatus.Paid,
+                        members["logan.jackson@example.com"].UserId, price, new DateTime(1995, 1, 21))
+                };
+                context.GuestDayPasses.AddRange(passes);
+                context.SaveChanges();
+
+                foreach (var pass in passes)
+                {
+                    var paid = pass.PaymentStatus == BillingPaymentStatus.Paid;
+                    var record = new BillingRecord
+                    {
+                        MemberId = pass.MemberId!.Value,
+                        Amount = price,
+                        Currency = "USD",
+                        Timestamp = DateTime.UtcNow.AddHours(paid ? -26 : -2),
+                        PaymentToken = paid ? $"seed-guest-{pass.GuestDayPassId}" : "seed-declined",
+                        PaymentStatus = pass.PaymentStatus,
+                        ChargeType = BillingChargeType.GuestPass,
+                        Description = $"Guest day pass for {pass.GuestName} on {pass.VisitDate:MMM d, yyyy}",
+                        GuestDayPassId = pass.GuestDayPassId,
+                        CardBrand = "Visa",
+                        CardLast4 = paid ? "4242" : "0002",
+                        FailureReason = paid ? null : "The card was declined."
+                    };
+                    context.BillingRecords.Add(record);
+                    context.SaveChanges();
+                    if (paid)
+                    {
+                        record.ReceiptUrl = $"/receipts/{record.TransactionId}";
+                    }
+                }
+
+                context.SaveChanges();
+            }
+
+            if (!context.FacilityCheckIns.Any())
+            {
+                var seeded = context.Members.AsNoTracking()
+                    .Where(m => m.MembershipStatus == MemberMembershipStatus.Active && m.AccessCardId != null)
+                    .OrderBy(m => m.UserId)
+                    .ToList();
+                var credentials = new[] { CredentialType.Card, CredentialType.KeyFob, CredentialType.DigitalId };
+                var entries = new List<FacilityCheckIn>();
+                for (var daysAgo = 1; daysAgo <= 7; daysAgo++)
+                {
+                    for (var i = 0; i < seeded.Count; i++)
+                    {
+                        if ((i + daysAgo) % 3 == 0)
+                        {
+                            continue;
+                        }
+
+                        var member = seeded[i];
+                        var type = credentials[(i + daysAgo) % credentials.Length];
+                        entries.Add(new FacilityCheckIn
+                        {
+                            Timestamp = DateTime.Today.AddDays(-daysAgo).AddHours(6 + (i * 7 + daysAgo * 3) % 14).AddMinutes((i * 13) % 60).ToUniversalTime(),
+                            Credential = type,
+                            Granted = true,
+                            UserId = member.UserId,
+                            CredentialHint = type == CredentialType.DigitalId ? "****" : CheckInService.Mask(type == CredentialType.Card ? member.AccessCardId! : member.KeyFobId ?? member.AccessCardId!),
+                            Station = CheckInService.MainEntrance
+                        });
+                    }
+                }
+
+                var now = DateTime.UtcNow;
+                if (members.TryGetValue("avery.johnson@example.com", out var avery))
+                {
+                    entries.Add(new FacilityCheckIn { Timestamp = now.AddMinutes(-95), Credential = CredentialType.Card, Granted = true, UserId = avery.UserId, CredentialHint = CheckInService.Mask(avery.AccessCardId!), Station = CheckInService.MainEntrance });
+                }
+
+                if (members.TryGetValue("kai.thomas@example.com", out var kai))
+                {
+                    entries.Add(new FacilityCheckIn { Timestamp = now.AddMinutes(-70), Credential = CredentialType.Card, Granted = false, UserId = kai.UserId, CredentialHint = CheckInService.Mask(kai.AccessCardId!), DenialReason = "Membership is on hold. Waiver needed: Facility Waiver (expired).", Station = CheckInService.MainEntrance });
+                }
+
+                if (members.TryGetValue("gray.thompson@example.com", out var gray))
+                {
+                    entries.Add(new FacilityCheckIn { Timestamp = now.AddMinutes(-45), Credential = CredentialType.KeyFob, Granted = false, UserId = gray.UserId, CredentialHint = CheckInService.Mask(gray.KeyFobId ?? "SEED-FOB-007"), DenialReason = "Membership is not active.", Station = CheckInService.MainEntrance });
+                }
+
+                entries.Add(new FacilityCheckIn { Timestamp = now.AddMinutes(-30), Credential = CredentialType.Card, Granted = false, CredentialHint = "****0000", DenialReason = "Credential not recognized.", Station = CheckInService.MainEntrance });
+
+                var casey = context.GuestDayPasses.AsNoTracking().FirstOrDefault(p => p.PassCode == "GP-CASY-4567");
+                if (casey is not null)
+                {
+                    entries.Add(new FacilityCheckIn { Timestamp = DateTime.Today.AddDays(-1).AddHours(10).ToUniversalTime(), Credential = CredentialType.GuestPass, Granted = true, GuestDayPassId = casey.GuestDayPassId, CredentialHint = CheckInService.Mask(casey.PassCode), Station = CheckInService.MainEntrance });
+                }
+
+                context.FacilityCheckIns.AddRange(entries);
+                context.SaveChanges();
+            }
+        }
+
+        private static GuestDayPass NewSeedPass(
+            string name, string email, string code, DateTime visit, GuestDayPassStatus status, BillingPaymentStatus payment, int sponsorId, decimal price, DateTime dob) =>
+            new()
+            {
+                GuestName = name,
+                Email = email,
+                PassCode = code,
+                VisitDate = visit,
+                DateOfBirth = dob,
+                MemberId = sponsorId,
+                Amount = price,
+                PassStatus = status,
+                PaymentStatus = payment,
+                WaiverSigned = true,
+                WaiverDocumentType = GuestPassService.WaiverType,
+                WaiverVersion = GuestPassService.WaiverVersion,
+                WaiverSignedTimestamp = DateTime.UtcNow.AddHours(-26),
+                DigitalSignatureToken = $"Typed-name acknowledgment: {name}",
+                CreatedAt = DateTime.UtcNow.AddHours(-26)
+            };
 
         // Opening hours, closures and amenities so the facility-settings pages and the door reader have something to show.
         // Each part is guarded so an administrator's later changes are never overwritten.

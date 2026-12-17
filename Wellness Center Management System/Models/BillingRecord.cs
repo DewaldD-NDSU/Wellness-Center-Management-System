@@ -43,6 +43,9 @@ namespace Wellness_Center_Management_System.Models
         // Set for a program fee, so the same registration is never charged twice.
         public int? ReservationId { get; set; }
 
+        // Set when this charge is the fee for a guest day pass.
+        public int? GuestDayPassId { get; set; }
+
         // Set when this charge was produced by a recurring billing schedule.
         public int? BillingScheduleId { get; set; }
 
@@ -123,6 +126,8 @@ namespace Wellness_Center_Management_System.Models
     public enum BillingChargeType
     {
         Membership,
-        Program
+        Program,
+        // Appended last so stored values don't change.
+        GuestPass
     }
 }

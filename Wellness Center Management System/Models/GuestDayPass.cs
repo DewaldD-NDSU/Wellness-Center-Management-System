@@ -26,10 +26,30 @@ namespace Wellness_Center_Management_System.Models
         [DataType(DataType.Date)]
         public DateTime VisitDate { get; set; }
 
+        // Needed to check the guest's age against the guest rules.
+        [DataType(DataType.Date)]
+        public DateTime? DateOfBirth { get; set; }
+
+        // The member account that registered this pass. A guest pass doesn't need a membership, only an account.
+        public int? MemberId { get; set; }
+
+        public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
         [Required]
         [StringLength(50)]
-        public string PassCode { get; set; } =
-            Guid.NewGuid().ToString("N");
+        public string PassCode { get; set; } = NewPassCode();
+
+        // Short and unambiguous (no 0/O or 1/I) so it can be read aloud at the desk.
+        public static string NewPassCode()
+        {
+            const string alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+            var chars = new char[8];
+            for (var i = 0; i < chars.Length; i++)
+            {
+                chars[i] = alphabet[System.Security.Cryptography.RandomNumberGenerator.GetInt32(alphabet.Length)];
+            }
+            return $"GP-{new string(chars, 0, 4)}-{new string(chars, 4, 4)}";
+        }
 
         public GuestDayPassStatus PassStatus { get; set; } =
             GuestDayPassStatus.Pending;

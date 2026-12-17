@@ -1,0 +1,521 @@
+@page "/front-desk"
+@attribute [Authorize(Policy = Permissions.ProcessCheckIn)]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+@using Wellness_Center_Management_System.Services.Payments
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IPaymentGateway Gateway
+
+<PageTitle>Front desk</PageTitle>
+
+<h1>Front desk</h1>
+
+<p>
+	Look up a member, check that their membership and waivers are in order, and let them in. You can also sell a day pass to a guest
+	under a member account and check guests in with their pass code. Every entry is recorded with your name.
+</p>
+
+@if (!string.IsNullOrEmpty(message))
+{
+	<div class="alert @(messageIsError ? "alert-danger" : "alert-success")" role="alert" aria-live="polite">@message</div>
+}
+
+@if (lastResult is not null)
+{
+	<div class="alert @(lastResult.Granted ? "alert-success" : "alert-danger")" role="alert" aria-live="polite">
+		<strong>@(lastResult.Granted ? "✔ " : "✖ ")@lastResult.Headline</strong> @lastResult.Message
+		@if (!lastResult.Granted && lastResult.Reasons.Count > 0 && lastResult.Reasons[0] != lastResult.Message)
+		{
+			<ul class="mb-0">
+				@foreach (var reason in lastResult.Reasons)
+				{
+					<li>@reason</li>
+				}
+			</ul>
+		}
+	</div>
+}
+
+<div class="form-check mb-3">
+	<input class="form-check-input" type="checkbox" id="idChecked" @bind="idVerified" />
+	<label class="form-check-label" for="idChecked">I checked the person's photo ID (required for every desk check-in)</label>
+</div>
+
+<h2 class="h4">Find a member</h2>
+<div class="input-group mb-2" style="max-width: 560px;">
+	<input class="form-control" placeholder="Name, email, phone, card or key fob" aria-label="Search members" maxlength="100"
+		   @bind="query" @bind:event="oninput" @onkeydown="OnSearchKey" />
+	<button class="btn btn-primary" disabled="@busy" @onclick="SearchAsync">Search</button>
+</div>
+
+@if (searched && results.Count == 0)
+{
+	<p>No members match that search.</p>
+}
+else if (results.Count > 0)
+{
+	<table class="table table-sm" style="max-width: 800px;">
+		<thead>
+			<tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Phone</th><th scope="col">Membership</th><th scope="col"></th></tr>
+		</thead>
+		<tbody>
+			@foreach (var row in results)
+			{
+				<tr class="@(selectedId == row.UserId ? "table-active" : "")">
+					<td>@row.Name</td>
+					<td>@row.Email</td>
+					<td>@row.Phone</td>
+					<td>@row.Status</td>
+					<td><button class="btn btn-sm btn-outline-primary" @onclick="() => SelectAsync(row.UserId)">Select</button></td>
+				</tr>
+			}
+		</tbody>
+	</table>
+}
+
+@if (compliance is not null)
+{
+	<div class="border rounded p-3 mb-4" style="max-width: 800px;">
+		<h2 class="h5">@compliance.Member.Name</h2>
+		<dl class="row mb-2">
+			<dt class="col-sm-3">Membership</dt>
+			<dd class="col-sm-9">@compliance.Member.MembershipStatus@(compliance.PlanName is null ? "" : $" ({compliance.PlanName})")</dd>
+			<dt class="col-sm-3">Card</dt>
+			<dd class="col-sm-9">@(compliance.Member.AccessCardId is null ? "None on file" : CheckInService.Mask(compliance.Member.AccessCardId))</dd>
+			<dt class="col-sm-3">Key fob</dt>
+			<dd class="col-sm-9">@(compliance.Member.KeyFobId is null ? "None on file" : CheckInService.Mask(compliance.Member.KeyFobId))</dd>
+		</dl>
+
+		@if (compliance.Eligible)
+		{
+			<p class="text-success mb-2">✔ Membership, waivers and opening hours are all in order.</p>
+		}
+		else
+		{
+			<div class="text-danger mb-2">
+				✖ Not cleared:
+				<ul class="mb-0">
+					@foreach (var reason in compliance.Reasons)
+					{
+						<li>@reason</li>
+					}
+				</ul>
+			</div>
+		}
+
+		<button class="btn btn-success" disabled="@busy" @onclick="CheckInMemberAsync">Check member in</button>
+		<button class="btn btn-outline-primary" disabled="@busy" @onclick="StartSale">Sell a day pass under this account</button>
+		<button class="btn btn-outline-secondary" disabled="@busy" @onclick="IssueCardAsync">Issue new card</button>
+		<button class="btn btn-outline-secondary" disabled="@busy" @onclick="IssueFobAsync">Issue new key fob</button>
+	</div>
+}
+
+@if (selling && compliance is not null)
+{
+	<div class="border rounded p-3 mb-4" style="max-width: 800px;">
+		<h2 class="h5">Day pass under @compliance.Member.Name's account (@Price.ToString("C"))</h2>
+		@if (!showCard)
+		{
+			<div class="row g-2 mb-2">
+				<div class="col-md-6">
+					<label class="form-label" for="sName">Guest's full name</label>
+					<input id="sName" class="form-control" maxlength="100" @bind="guestName" />
+				</div>
+				<div class="col-md-6">
+					<label class="form-label" for="sEmail">Email</label>
+					<input id="sEmail" class="form-control" type="email" maxlength="254" @bind="guestEmail" />
+				</div>
+				<div class="col-md-4">
+					<label class="form-label" for="sPhone">Phone (optional)</label>
+					<input id="sPhone" class="form-control" maxlength="20" @bind="guestPhone" />
+				</div>
+				<div class="col-md-4">
+					<label class="form-label" for="sDob">Date of birth</label>
+					<input id="sDob" class="form-control" type="date" max="@DateTime.Today.ToString("yyyy-MM-dd")" @bind="guestDob" />
+				</div>
+				<div class="col-md-4">
+					<label class="form-label" for="sVisit">Visit date</label>
+					<input id="sVisit" class="form-control" type="date" min="@DateTime.Today.ToString("yyyy-MM-dd")" @bind="guestVisit" />
+				</div>
+			</div>
+			<div class="border rounded p-2 mb-2 small bg-light">@GuestPassService.WaiverText</div>
+			<div class="form-check mb-2">
+				<input class="form-check-input" type="checkbox" id="sWaiver" @bind="guestWaiver" />
+				<label class="form-check-label" for="sWaiver">The guest has read and accepts the waiver.</label>
+			</div>
+			<div class="mb-2" style="max-width: 360px;">
+				<label class="form-label" for="sSign">Guest types their full name to sign</label>
+				<input id="sSign" class="form-control" maxlength="100" autocomplete="off" @bind="guestSignature" />
+			</div>
+			<button class="btn btn-primary" disabled="@busy" @onclick="ReviewSaleAsync">Continue to payment</button>
+			<button class="btn btn-link" @onclick="CancelSale">Cancel</button>
+		}
+		else
+		{
+			<CardForm Card="card" Busy="busy" SubmitLabel="@($"Charge {Price:C} and issue pass")" Submit="SellAsync" Cancel="BackToGuest" />
+		}
+	</div>
+}
+
+@if (payingPass is not null)
+{
+	<div class="border rounded p-3 mb-4" style="max-width: 800px;">
+		<h2 class="h5">Collect payment for @payingPass.GuestName's pass (@payingPass.Amount.ToString("C"))</h2>
+		<CardForm Card="card" Busy="busy" SubmitLabel="@($"Charge {payingPass.Amount:C}")" Submit="PayPassAsync" Cancel="CancelPayPass" />
+	</div>
+}
+
+<h2 class="h4">Guest day passes</h2>
+<div class="input-group mb-2" style="max-width: 560px;">
+	<input class="form-control" placeholder="Pass code, for example GP-ABCD-2345" aria-label="Pass code" maxlength="30" @bind="passCode" />
+	<button class="btn btn-success" disabled="@busy" @onclick="CheckInCodeAsync">Check guest in</button>
+</div>
+
+@if (todaysPasses.Count == 0)
+{
+	<p>No guest passes for today.</p>
+}
+else
+{
+	<table class="table table-sm" style="max-width: 900px;">
+		<caption class="visually-hidden">Guest passes for today</caption>
+		<thead>
+			<tr><th scope="col">Guest</th><th scope="col">Code</th><th scope="col">Status</th><th scope="col">Payment</th><th scope="col"></th></tr>
+		</thead>
+		<tbody>
+			@foreach (var pass in todaysPasses)
+			{
+				<tr>
+					<td>@pass.GuestName</td>
+					<td class="font-monospace">@pass.PassCode</td>
+					<td>@pass.PassStatus</td>
+					<td>@pass.PaymentStatus</td>
+					<td>
+						@if (pass.PassStatus == GuestDayPassStatus.Active)
+						{
+							<button class="btn btn-sm btn-outline-success" disabled="@busy" @onclick="() => CheckInPassAsync(pass.PassCode)">Check in</button>
+						}
+						else if (pass.PassStatus == GuestDayPassStatus.Pending)
+						{
+							<button class="btn btn-sm btn-outline-primary" disabled="@busy" @onclick="() => StartPayPass(pass)">Collect payment</button>
+						}
+					</td>
+				</tr>
+			}
+		</tbody>
+	</table>
+}
+
+<h2 class="h4 mt-4">Today's entries <small class="text-muted fs-6">(@insideToday people so far)</small></h2>
+@if (recent.Count == 0)
+{
+	<p>Nobody has been through the door today.</p>
+}
+else
+{
+	<table class="table table-sm" style="max-width: 900px;">
+		<thead>
+			<tr><th scope="col">Time</th><th scope="col">Person</th><th scope="col">Used</th><th scope="col">Where</th><th scope="col">Result</th></tr>
+		</thead>
+		<tbody>
+			@foreach (var row in recent)
+			{
+				<tr>
+					<td>@BillingService.ToLocal(row.Entry.Timestamp).ToString("h:mm tt")</td>
+					<td>@(row.PersonName ?? "Unknown")</td>
+					<td>@row.Entry.Credential</td>
+					<td>@row.Entry.Station</td>
+					<td>
+						@if (row.Entry.Granted)
+						{
+							<span class="badge bg-success">In</span>
+						}
+						else
+						{
+							<span class="badge bg-danger">Denied</span> <span class="small">@row.Entry.DenialReason</span>
+						}
+					</td>
+				</tr>
+			}
+		</tbody>
+	</table>
+}
+
+@code {
+	private int staffId;
+	private bool busy;
+	private bool idVerified;
+	private string message = string.Empty;
+	private bool messageIsError;
+	private CheckInResult? lastResult;
+
+	private string query = string.Empty;
+	private bool searched;
+	private List<MemberSearchRow> results = new();
+	private int? selectedId;
+	private MemberCompliance? compliance;
+
+	private bool selling;
+	private bool showCard;
+	private readonly CardEntry card = new();
+	private string guestName = string.Empty;
+	private string guestEmail = string.Empty;
+	private string guestPhone = string.Empty;
+	private DateTime? guestDob;
+	private DateTime guestVisit = DateTime.Today;
+	private bool guestWaiver;
+	private string guestSignature = string.Empty;
+
+	private string passCode = string.Empty;
+	private GuestDayPass? payingPass;
+	private List<GuestDayPass> todaysPasses = new();
+	private List<CheckInRow> recent = new();
+	private int insideToday;
+
+	private static decimal Price => FacilityRules.Decimal(SettingCatalog.GuestPrice);
+
+	protected override async Task OnInitializedAsync()
+	{
+		var auth = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		int.TryParse(auth.User.FindFirstValue(ClaimTypes.NameIdentifier), out staffId);
+		await RefreshAsync();
+	}
+
+	private void Say(string text, bool error)
+	{
+		message = text;
+		messageIsError = error;
+	}
+
+	private async Task RefreshAsync()
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		await GuestPassService.ExpireStaleAsync(db);
+		todaysPasses = await GuestPassService.GetTodaysPassesAsync(db);
+		recent = await CheckInService.GetRecentAsync(db, 25, null, todayOnly: true);
+		insideToday = await CheckInService.CountInsideTodayAsync(db);
+		if (selectedId is int id)
+		{
+			compliance = await CheckInService.GetComplianceAsync(db, staffId, id);
+		}
+	}
+
+	private async Task OnSearchKey(KeyboardEventArgs e)
+	{
+		if (e.Key == "Enter")
+		{
+			await SearchAsync();
+		}
+	}
+
+	private async Task SearchAsync()
+	{
+		message = string.Empty;
+		if (query.Trim().Length < 2)
+		{
+			Say("Type at least two characters to search.", true);
+			return;
+		}
+
+		busy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			results = await CheckInService.SearchMembersAsync(db, staffId, query);
+			searched = true;
+		}
+		finally
+		{
+			busy = false;
+		}
+	}
+
+	private async Task SelectAsync(int memberId)
+	{
+		selectedId = memberId;
+		lastResult = null;
+		message = string.Empty;
+		selling = false;
+		showCard = false;
+		await using var db = await DbFactory.CreateDbContextAsync();
+		compliance = await CheckInService.GetComplianceAsync(db, staffId, memberId);
+	}
+
+	private async Task CheckInMemberAsync()
+	{
+		if (selectedId is not int id)
+		{
+			return;
+		}
+
+		await RunAsync(async db =>
+		{
+			lastResult = await CheckInService.StaffCheckInMemberAsync(db, staffId, id, idVerified);
+		});
+	}
+
+	private Task CheckInCodeAsync() => CheckInPassAsync(passCode);
+
+	private Task IssueCardAsync() => IssueAsync(CredentialType.Card);
+
+	private Task IssueFobAsync() => IssueAsync(CredentialType.KeyFob);
+
+	private async Task IssueAsync(CredentialType type)
+	{
+		if (selectedId is not int id)
+		{
+			return;
+		}
+
+		await RunAsync(async db =>
+		{
+			var outcome = await CheckInService.IssueCredentialAsync(db, staffId, id, type);
+			Say(outcome.Message, !outcome.Success);
+		});
+	}
+
+	private async Task CheckInPassAsync(string code)
+	{
+		await RunAsync(async db =>
+		{
+			lastResult = await CheckInService.StaffCheckInGuestAsync(db, staffId, code, idVerified);
+			if (lastResult.Granted)
+			{
+				passCode = string.Empty;
+			}
+		});
+	}
+
+	private async Task RunAsync(Func<WellnessCenterContext, Task> work)
+	{
+		busy = true;
+		message = string.Empty;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			await work(db);
+		}
+		finally
+		{
+			busy = false;
+		}
+
+		await RefreshAsync();
+	}
+
+	// ---- Selling a pass ----
+
+	private void StartSale()
+	{
+		selling = true;
+		showCard = false;
+		guestName = guestEmail = guestPhone = guestSignature = string.Empty;
+		guestDob = null;
+		guestVisit = DateTime.Today;
+		guestWaiver = false;
+		message = string.Empty;
+		lastResult = null;
+		card.Reset();
+	}
+
+	private void CancelSale()
+	{
+		selling = false;
+		showCard = false;
+		card.Clear();
+	}
+
+	private void BackToGuest()
+	{
+		card.Clear();
+		showCard = false;
+	}
+
+	private GuestPassRequest BuildRequest() =>
+		new(guestName, guestEmail, guestPhone, guestDob, guestVisit, guestWaiver, guestSignature);
+
+	private async Task ReviewSaleAsync()
+	{
+		await RunAsync(async db =>
+		{
+			var problem = await GuestPassService.CheckEligibilityAsync(db, BuildRequest());
+			if (problem is not null)
+			{
+				Say(problem, true);
+				return;
+			}
+
+			card.Reset(guestName);
+			showCard = true;
+		});
+	}
+
+	private async Task SellAsync()
+	{
+		if (selectedId is not int id)
+		{
+			return;
+		}
+
+		await RunAsync(async db =>
+		{
+			var result = await GuestPassService.RegisterAndPayAsync(db, Gateway, id, staffId, BuildRequest(), card.ToDetails());
+			card.Clear();
+			Say(result.Pass is null ? result.Message : $"{result.Message} Pass code: {result.Pass.PassCode}", !result.Succeeded);
+			if (result.Outcome != GuestPassOutcome.Invalid)
+			{
+				selling = false;
+				showCard = false;
+			}
+		});
+	}
+
+	// ---- Collecting payment for a pass that is still unpaid ----
+
+	private void StartPayPass(GuestDayPass pass)
+	{
+		payingPass = pass;
+		message = string.Empty;
+		lastResult = null;
+		card.Reset(pass.GuestName);
+	}
+
+	private void CancelPayPass()
+	{
+		card.Clear();
+		payingPass = null;
+	}
+
+	private async Task PayPassAsync()
+	{
+		if (payingPass is null)
+		{
+			return;
+		}
+
+		var payer = payingPass.MemberId ?? selectedId;
+		if (payer is not int accountId)
+		{
+			Say("Select the member account the pass should be charged to first.", true);
+			return;
+		}
+
+		var passId = payingPass.GuestDayPassId;
+		await RunAsync(async db =>
+		{
+			var result = await GuestPassService.PayAsync(db, Gateway, accountId, staffId, passId, card.ToDetails());
+			card.Clear();
+			Say(result.Message, !result.Succeeded);
+			if (result.Outcome != GuestPassOutcome.Invalid)
+			{
+				payingPass = null;
+			}
+		});
+	}
+}

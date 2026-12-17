@@ -380,6 +380,9 @@ namespace Wellness_Center_Management_System.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<int?>("GuestDayPassId")
+                        .HasColumnType("int");
+
                     b.Property<int>("MemberId")
                         .HasColumnType("int");
 
@@ -413,6 +416,8 @@ namespace Wellness_Center_Management_System.Migrations
                         .HasColumnType("datetime2");
 
                     b.HasKey("TransactionId");
+
+                    b.HasIndex("GuestDayPassId");
 
                     b.HasIndex("PaymentStatus");
 
@@ -534,6 +539,58 @@ namespace Wellness_Center_Management_System.Migrations
                     b.ToTable("EquipmentItems");
                 });
 
+            modelBuilder.Entity("Wellness_Center_Management_System.Models.FacilityCheckIn", b =>
+                {
+                    b.Property<int>("FacilityCheckInId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("FacilityCheckInId"));
+
+                    b.Property<string>("Credential")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("CredentialHint")
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<string>("DenialReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<bool>("Granted")
+                        .HasColumnType("bit");
+
+                    b.Property<int?>("GuestDayPassId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("StaffId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Station")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<DateTime>("Timestamp")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("FacilityCheckInId");
+
+                    b.HasIndex("Timestamp");
+
+                    b.HasIndex("GuestDayPassId", "Timestamp");
+
+                    b.HasIndex("UserId", "Timestamp");
+
+                    b.ToTable("FacilityCheckIns");
+                });
+
             modelBuilder.Entity("Wellness_Center_Management_System.Models.FacilityClosure", b =>
                 {
                     b.Property<int>("ClosureId")
@@ -606,6 +663,12 @@ namespace Wellness_Center_Management_System.Migrations
                     b.Property<decimal>("Amount")
                         .HasColumnType("decimal(18, 2)");
 
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("DateOfBirth")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("DigitalSignatureToken")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
@@ -619,6 +682,9 @@ namespace Wellness_Center_Management_System.Migrations
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
+
+                    b.Property<int?>("MemberId")
+                        .HasColumnType("int");
 
                     b.Property<string>("PassCode")
                         .IsRequired()
@@ -653,6 +719,13 @@ namespace Wellness_Center_Management_System.Migrations
                         .HasColumnType("nvarchar(30)");
 
                     b.HasKey("GuestDayPassId");
+
+                    b.HasIndex("MemberId");
+
+                    b.HasIndex("PassCode")
+                        .IsUnique();
+
+                    b.HasIndex("VisitDate", "PassStatus");
 
                     b.ToTable("GuestDayPasses");
                 });
@@ -1434,6 +1507,10 @@ namespace Wellness_Center_Management_System.Migrations
                         .HasMaxLength(254)
                         .HasColumnType("nvarchar(254)");
 
+                    b.Property<string>("KeyFobId")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -1455,6 +1532,10 @@ namespace Wellness_Center_Management_System.Migrations
 
                     b.HasIndex("Email")
                         .IsUnique();
+
+                    b.HasIndex("KeyFobId")
+                        .IsUnique()
+                        .HasFilter("[KeyFobId] IS NOT NULL");
 
                     b.ToTable("Users");
 

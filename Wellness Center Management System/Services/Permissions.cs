@@ -20,6 +20,7 @@ namespace Wellness_Center_Management_System.Services
         public const string ManagePolicies = "ManagePolicies";
         public const string ManageEquipment = "ManageEquipment";
         public const string ProcessPayments = "ProcessPayments";
+        public const string ProcessCheckIn = "ProcessCheckIn";
         public const string RecordAttendance = "RecordAttendance";
         public const string ManageAvailability = "ManageAvailability";
         public const string HandleMaintenance = "HandleMaintenance";
@@ -38,6 +39,7 @@ namespace Wellness_Center_Management_System.Services
             (ManagePolicies, "Maintain waivers and policies"),
             (ManageEquipment, "Manage equipment and assign maintenance work"),
             (ProcessPayments, "Take payments and request refunds"),
+            (ProcessCheckIn, "Check members and guests in at the front desk"),
             (RecordAttendance, "Record attendance for sessions they lead"),
             (ManageAvailability, "Manage their own training availability"),
             (HandleMaintenance, "Work on assigned maintenance tickets"),
@@ -64,8 +66,8 @@ namespace Wellness_Center_Management_System.Services
                 "Runs the Wellness Center. Full access, including accounts, settings, billing approvals and the audit log.",
                 Permissions.All.Select(p => p.Key).ToArray()),
             new RoleDefinition("Front Desk Associate",
-                "Works the front desk: takes payments and raises refund requests.",
-                Everyone.Concat(new[] { Permissions.ProcessPayments }).ToArray()),
+                "Works the front desk: checks members and guests in, takes payments and raises refund requests.",
+                Everyone.Concat(new[] { Permissions.ProcessPayments, Permissions.ProcessCheckIn }).ToArray()),
             new RoleDefinition("Personal Trainer",
                 "Offers one-to-one appointments and leads sessions.",
                 Everyone.Concat(new[] { Permissions.RecordAttendance, Permissions.ManageAvailability }).ToArray()),

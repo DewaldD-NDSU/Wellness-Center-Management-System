@@ -272,7 +272,8 @@ namespace Wellness_Center_Management_System.Services
             ).ToListAsync();
 
             var guestRevenue = (await db.GuestDayPasses.AsNoTracking()
-                .Where(g => g.PaymentStatus == BillingPaymentStatus.Paid && g.VisitDate >= range.StartLocal && g.VisitDate < range.EndLocalExclusive)
+                .Where(g => g.PaymentStatus == BillingPaymentStatus.Paid && g.VisitDate >= range.StartLocal && g.VisitDate < range.EndLocalExclusive
+                    && !db.BillingRecords.Any(b => b.GuestDayPassId == g.GuestDayPassId))
                 .Select(g => g.Amount)
                 .ToListAsync()).Sum();
 

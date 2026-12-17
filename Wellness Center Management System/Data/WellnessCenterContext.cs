@@ -46,6 +46,7 @@ namespace Wellness_Center_Management_System.Data
         public DbSet<OperatingHours> OperatingHours { get; set; }
         public DbSet<FacilityClosure> FacilityClosures { get; set; }
         public DbSet<Amenity> Amenities { get; set; }
+        public DbSet<FacilityCheckIn> FacilityCheckIns { get; set; }
 
         // The audit trail is append-only. Anything that tries to change or remove a row is stopped here, whatever page or service it came from.
         private void GuardAuditTrail()
@@ -88,6 +89,17 @@ namespace Wellness_Center_Management_System.Data
                 .HasOne<Amenity>().WithMany().HasForeignKey(h => h.AmenityId).OnDelete(DeleteBehavior.Cascade);
             modelBuilder.Entity<FacilityClosure>()
                 .HasOne<Amenity>().WithMany().HasForeignKey(c => c.AmenityId).OnDelete(DeleteBehavior.Cascade);
+
+            // A card or fob belongs to one account; a pass code is used once. Entry attempts are read by time, person and pass.
+            modelBuilder.Entity<User>().HasIndex(u => u.KeyFobId).IsUnique().HasFilter("[KeyFobId] IS NOT NULL");
+            modelBuilder.Entity<GuestDayPass>().HasIndex(g => g.PassCode).IsUnique();
+            modelBuilder.Entity<GuestDayPass>().HasIndex(g => new { g.VisitDate, g.PassStatus });
+            modelBuilder.Entity<GuestDayPass>().HasIndex(g => g.MemberId);
+            modelBuilder.Entity<BillingRecord>().HasIndex(b => b.GuestDayPassId);
+            modelBuilder.Entity<FacilityCheckIn>().Property(c => c.Credential).HasConversion<string>().HasMaxLength(20);
+            modelBuilder.Entity<FacilityCheckIn>().HasIndex(c => c.Timestamp);
+            modelBuilder.Entity<FacilityCheckIn>().HasIndex(c => new { c.UserId, c.Timestamp });
+            modelBuilder.Entity<FacilityCheckIn>().HasIndex(c => new { c.GuestDayPassId, c.Timestamp });
 
             modelBuilder.Entity<MembershipPlan>().Property(p => p.Price).HasPrecision(18, 2);
             modelBuilder.Entity<ServiceCatalog>().Property(s => s.Price).HasPrecision(18, 2);

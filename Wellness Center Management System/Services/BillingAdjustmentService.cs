@@ -205,6 +205,10 @@ namespace Wellness_Center_Management_System.Services
                     if (record.RefundedAmount >= record.NetAmount)
                     {
                         record.PaymentStatus = BillingPaymentStatus.Refunded;
+                        if (record.GuestDayPassId is int refundedPassId)
+                        {
+                            await GuestPassService.CancelAsync(db, refundedPassId, BillingPaymentStatus.Refunded);
+                        }
                     }
 
                     break;
@@ -214,6 +218,10 @@ namespace Wellness_Center_Management_System.Services
                     if (record.NetAmount <= 0)
                     {
                         record.PaymentStatus = BillingPaymentStatus.Waived;
+                        if (record.GuestDayPassId is int waivedPassId)
+                        {
+                            await GuestPassService.MarkPaidAsync(db, waivedPassId, BillingPaymentStatus.Waived);
+                        }
                     }
 
                     break;

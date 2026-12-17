@@ -1,0 +1,149 @@
+@page "/entrance"
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Entrance reader</PageTitle>
+
+<h1>Entrance reader</h1>
+
+<p>
+	This page stands in for the reader at the door. Members check in with a membership card, key fob or digital ID, and guests with
+	their day pass code. Because there is no real scanner, you type the number (or tap the buttons below) instead of touching a reader.
+</p>
+
+<div class="border rounded p-3 mb-3" style="max-width: 560px;">
+	<div class="mb-2">
+		<label class="form-label" for="credentialType">Present a</label>
+		<select id="credentialType" class="form-select" @bind="credentialType">
+			<option value="@CredentialType.Card">Membership card</option>
+			<option value="@CredentialType.KeyFob">Key fob</option>
+			<option value="@CredentialType.DigitalId">Digital ID</option>
+			<option value="@CredentialType.GuestPass">Guest day pass code</option>
+		</select>
+	</div>
+	<div class="mb-2">
+		<label class="form-label" for="credentialValue">@ValueLabel</label>
+		<input id="credentialValue" class="form-control" autocomplete="off" maxlength="60" @bind="credentialValue" @bind:event="oninput"
+			   @onkeydown="OnKey" />
+	</div>
+	<button class="btn btn-primary" disabled="@busy" @onclick="ScanTypedAsync">Scan</button>
+</div>
+
+@if (me is not null)
+{
+	<div class="border rounded p-3 mb-3" style="max-width: 560px;">
+		<h2 class="h6">Simulated hardware: use my own credentials</h2>
+		<p class="small text-muted mb-2">Signed in as @me.Name. These buttons act as if you held each item up to the reader.</p>
+		<button class="btn btn-outline-primary btn-sm" disabled="@(busy || string.IsNullOrEmpty(me.AccessCardId))" @onclick="() => ScanAsync(CredentialType.Card, me.AccessCardId)">
+			Tap my card
+		</button>
+		<button class="btn btn-outline-primary btn-sm" disabled="@(busy || string.IsNullOrEmpty(me.KeyFobId))" @onclick="() => ScanAsync(CredentialType.KeyFob, me.KeyFobId)">
+			Tap my key fob
+		</button>
+		<button class="btn btn-outline-primary btn-sm" disabled="@busy" @onclick="ScanMyDigitalIdAsync">Show my digital ID</button>
+		<button class="btn btn-outline-secondary btn-sm" disabled="@busy" @onclick="ScanUnknownAsync">
+			Tap an unknown card
+		</button>
+		@if (string.IsNullOrEmpty(me.AccessCardId) && string.IsNullOrEmpty(me.KeyFobId))
+		{
+			<p class="small text-muted mt-2 mb-0">This account has no card or key fob on file yet. The digital ID still works.</p>
+		}
+	</div>
+}
+
+@if (result is not null)
+{
+	<div class="alert @(result.Granted ? "alert-success" : "alert-danger") py-4" style="max-width: 560px;" role="alert" aria-live="polite">
+		<h2 class="h3">@(result.Granted ? "✔ " : "✖ ")@result.Headline</h2>
+		<p class="mb-1">@result.Message</p>
+		@if (!result.Granted && result.Reasons.Count > 0 && result.Reasons[0] != result.Message)
+		{
+			<ul class="mb-0">
+				@foreach (var reason in result.Reasons)
+				{
+					<li>@reason</li>
+				}
+			</ul>
+		}
+		@if (result.Locked)
+		{
+			<p class="mb-0 small">The reader will accept credentials again in a few minutes.</p>
+		}
+	</div>
+}
+
+<p class="text-muted small">
+	No pass yet? <a href="guest-registration">Register for a guest day pass</a>. Need help? Ask the front desk.
+</p>
+
+@code {
+	private CredentialType credentialType = CredentialType.Card;
+	private string credentialValue = string.Empty;
+	private bool busy;
+	private CheckInResult? result;
+	private User? me;
+
+	private string ValueLabel => credentialType switch
+	{
+		CredentialType.Card => "Card number",
+		CredentialType.KeyFob => "Key fob ID",
+		CredentialType.DigitalId => "Digital ID code",
+		_ => "Pass code (for example GP-ABCD-2345)"
+	};
+
+	protected override async Task OnInitializedAsync()
+	{
+		var auth = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		var idText = auth.User.FindFirstValue(ClaimTypes.NameIdentifier);
+		if (int.TryParse(idText, out var userId))
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			me = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.UserId == userId);
+		}
+	}
+
+	private async Task OnKey(KeyboardEventArgs e)
+	{
+		if (e.Key == "Enter")
+		{
+			await ScanTypedAsync();
+		}
+	}
+
+	private Task ScanTypedAsync() => ScanAsync(credentialType, credentialValue);
+
+	private Task ScanUnknownAsync() => ScanAsync(CredentialType.Card, "UNKNOWN-0000");
+
+	private async Task ScanMyDigitalIdAsync()
+	{
+		if (me is not null)
+		{
+			await ScanAsync(CredentialType.DigitalId, CheckInService.GenerateDigitalId(me.UserId).Code);
+		}
+	}
+
+	private async Task ScanAsync(CredentialType type, string? value)
+	{
+		busy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			result = await CheckInService.ReadCredentialAsync(db, type, value);
+			if (result.Granted || type != CredentialType.GuestPass)
+			{
+				credentialValue = string.Empty;
+			}
+		}
+		finally
+		{
+			busy = false;
+		}
+	}
+}
