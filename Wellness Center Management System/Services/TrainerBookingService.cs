@@ -33,7 +33,9 @@ namespace Wellness_Center_Management_System.Services
         WaiverRequired,
         OutsideOperatingHours,
         // Rescheduling only: the appointment is missing, already started or finished, or the user may not move it.
-        NotRescheduable
+        NotRescheduable,
+        // The start is inside an availability window but the chosen length would run past the end of it.
+        ExceedsAvailability
     }
 
     // Detail names the missing or expired waivers when the outcome is WaiverRequired, and the closed hours or date for OutsideOperatingHours.
@@ -143,11 +145,10 @@ namespace Wellness_Center_Management_System.Services
                 return new BookingResult(BookingOutcome.TrainerUnavailable);
             }
 
-            var insideWindow = await db.TrainerAvailabilities.AnyAsync(a =>
-                a.TrainerId == trainerId && a.StartTime <= start && a.EndTime >= end);
-            if (!insideWindow)
+            var windowProblem = await CheckAvailabilityWindowAsync(db, trainerId, start, end);
+            if (windowProblem is BookingOutcome problem)
             {
-                return new BookingResult(BookingOutcome.OutsideAvailability);
+                return new BookingResult(problem);
             }
 
             var trainerBusy =
@@ -172,6 +173,37 @@ namespace Wellness_Center_Management_System.Services
             await transaction.CommitAsync();
 
             return new BookingResult(BookingOutcome.Booked, appointment.AppointmentId);
+        }
+
+        // A session has to fit entirely inside one availability window: null when it does, otherwise why not.
+        private static async Task<BookingOutcome?> CheckAvailabilityWindowAsync(
+            WellnessCenterContext db, int trainerId, DateTime start, DateTime end)
+        {
+            if (await db.TrainerAvailabilities.AnyAsync(a => a.TrainerId == trainerId && a.StartTime <= start && a.EndTime >= end))
+            {
+                return null;
+            }
+
+            var startsInsideWindow = await db.TrainerAvailabilities.AnyAsync(a =>
+                a.TrainerId == trainerId && a.StartTime <= start && a.EndTime > start);
+            return startsInsideWindow ? BookingOutcome.ExceedsAvailability : BookingOutcome.OutsideAvailability;
+        }
+
+        // Every open start time mapped to the longest allowed session length that still fits from it, so a booking
+        // page can offer only the lengths that really fit (a 30-minute window never offers 60 minutes).
+        public static async Task<SortedDictionary<DateTime, int>> GetSlotLimitsAsync(
+            WellnessCenterContext db, int trainerId, int daysAhead = 14)
+        {
+            var limits = new SortedDictionary<DateTime, int>();
+            foreach (var length in TrainerSessionTypes.Durations.OrderBy(d => d))
+            {
+                foreach (var slot in await GetOpenSlotsAsync(db, trainerId, length, daysAhead))
+                {
+                    limits[slot] = length;
+                }
+            }
+
+            return limits;
         }
 
         // Start times (on the half-hour grid) at which a session of this length fits inside an availability window
@@ -309,11 +341,10 @@ namespace Wellness_Center_Management_System.Services
             }
 
             var trainerId = appointment.TrainerId;
-            var insideWindow = await db.TrainerAvailabilities.AnyAsync(a =>
-                a.TrainerId == trainerId && a.StartTime <= newStart && a.EndTime >= newEnd);
-            if (!insideWindow)
+            var windowProblem = await CheckAvailabilityWindowAsync(db, trainerId, newStart, newEnd);
+            if (windowProblem is BookingOutcome problem)
             {
-                return new BookingResult(BookingOutcome.OutsideAvailability);
+                return new BookingResult(problem);
             }
 
             var trainerBusy =

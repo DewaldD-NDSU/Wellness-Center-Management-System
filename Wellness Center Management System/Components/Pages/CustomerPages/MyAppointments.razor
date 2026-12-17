@@ -208,6 +208,7 @@ else
 				BookingOutcome.Booked => $"Your {appointment.SessionType} appointment with {appointment.TrainerName} is now {newStart:dddd, MMM d 'at' h:mm tt}.",
 				BookingOutcome.InPast => "That time has already passed. Please pick another.",
 				BookingOutcome.OutsideAvailability => "The trainer is no longer available at that time.",
+				BookingOutcome.ExceedsAvailability => "That session would run past the end of the trainer's availability. Please pick an earlier time.",
 				BookingOutcome.TrainerBusy => "The trainer was just booked for that time. Please pick another.",
 				BookingOutcome.MemberBusy => "You already have an appointment at that time.",
 				BookingOutcome.WaiverRequired => "A required waiver needs attention first: " + result.Detail,

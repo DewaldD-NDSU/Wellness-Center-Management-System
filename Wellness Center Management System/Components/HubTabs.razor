@@ -1,0 +1,58 @@
+@implements IDisposable
+@inject NavigationManager Navigation
+
+@* A tab strip for pages that bring several related screens together. Each tab keeps its own address, so old links and bookmarks still work. *@
+<AuthorizeView>
+	<Authorized Context="auth">
+		@{
+			var path = CurrentPath();
+			var current = Tabs.FirstOrDefault(t => string.Equals(t.Href, path, StringComparison.OrdinalIgnoreCase)) ?? Tabs[0];
+			var visible = Tabs.Where(t => t.IsAllowed(auth.User)).ToList();
+		}
+
+		@if (visible.Count > 1)
+		{
+			<ul class="nav nav-tabs mb-3">
+				@foreach (var tab in visible)
+				{
+					<li class="nav-item">
+						<NavLink class="nav-link" href="@tab.Href" Match="NavLinkMatch.All">@tab.Label</NavLink>
+					</li>
+				}
+			</ul>
+		}
+
+		@if (current.IsAllowed(auth.User))
+		{
+			@ChildContent?.Invoke(current)
+		}
+		else
+		{
+			<AccessDeniedNotice Path="@path" />
+		}
+	</Authorized>
+</AuthorizeView>
+
+@code {
+	[Parameter, EditorRequired]
+	public IReadOnlyList<HubTabItem> Tabs { get; set; } = Array.Empty<HubTabItem>();
+
+	// Receives the tab being shown so the page can pick the matching screen.
+	[Parameter]
+	public RenderFragment<HubTabItem>? ChildContent { get; set; }
+
+	// Every tab is a different address on the same page component, so Blazor reuses it and would not redraw on its own.
+	protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
+
+	private void OnLocationChanged(object? sender, LocationChangedEventArgs e) =>
+		_ = InvokeAsync(StateHasChanged);
+
+	public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+
+	private string CurrentPath()
+	{
+		var path = Navigation.ToBaseRelativePath(Navigation.Uri);
+		var cut = path.IndexOfAny(new[] { '?', '#' });
+		return (cut >= 0 ? path[..cut] : path).Trim('/');
+	}
+}

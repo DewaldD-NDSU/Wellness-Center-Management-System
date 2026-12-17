@@ -33,7 +33,21 @@ else if (overview is not null)
 
 	@if (overview.Plan is null)
 	{
-		<p>You don't have a membership plan yet. <a href="select-membership">Choose a plan</a> to get started.</p>
+		<h2 class="h4">Choose a membership plan</h2>
+		<p>You don't have a membership plan yet. Pick the one that works best for you.</p>
+
+		@if (availablePlans.Count == 0)
+		{
+			<div class="alert alert-info">There are currently no available membership plans.</div>
+		}
+		else
+		{
+			<PlanCards Plans="availablePlans" SelectedPlanId="newPlanId" OnSelect="@(id => newPlanId = id)" />
+
+			<button class="btn btn-primary mt-3" disabled="@(newPlanId is null || isBusy)" @onclick="SavePlanAsync">
+				@(isBusy ? "Saving..." : "Confirm membership selection")
+			</button>
+		}
 	}
 	else
 	{
@@ -314,6 +328,8 @@ else if (overview is not null)
 	private MembershipOverview? overview;
 	private List<PlanOption> options = new();
 	private MembershipAssessment? assessment;
+	private List<MembershipPlan> availablePlans = new();
+	private int? newPlanId;
 	private bool isLoading = true;
 	private bool isBusy;
 	private string? errorMessage;
@@ -359,6 +375,15 @@ else if (overview is not null)
 			}
 
 			options = await MembershipChangeService.GetPlanOptionsAsync(db, userId);
+
+			// Members who haven't picked a plan yet choose one right here.
+			if (overview.Plan is null)
+			{
+				availablePlans = await db.MembershipPlans.AsNoTracking()
+					.Where(p => p.ActiveStatus)
+					.OrderBy(p => p.TierLevel)
+					.ToListAsync();
+			}
 		}
 		catch (Exception)
 		{
@@ -432,6 +457,62 @@ else if (overview is not null)
 		catch (Exception)
 		{
 			message = "Your request couldn't be saved. Please try again.";
+			messageIsError = true;
+		}
+		finally
+		{
+			isBusy = false;
+		}
+	}
+
+	private async Task SavePlanAsync()
+	{
+		if (isBusy || newPlanId is not int planId)
+		{
+			return;
+		}
+
+		isBusy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+
+			var member = await db.Members.FirstOrDefaultAsync(m => m.UserId == userId);
+			if (member is null)
+			{
+				message = "Member account could not be found.";
+				messageIsError = true;
+				return;
+			}
+
+			// Changing an existing plan goes through the change-plan request above, where eligibility and approval are checked.
+			if (member.MembershipPlanId is not null)
+			{
+				message = "You already have a membership plan. Use Change plan to switch.";
+				messageIsError = true;
+				return;
+			}
+
+			var plan = await db.MembershipPlans.FirstOrDefaultAsync(p => p.PlanId == planId && p.ActiveStatus);
+			if (plan is null)
+			{
+				message = "This membership plan is no longer available.";
+				messageIsError = true;
+				return;
+			}
+
+			member.MembershipPlanId = plan.PlanId;
+			member.ContractStartDate = DateTime.Today;
+			await db.SaveChangesAsync();
+
+			newPlanId = null;
+			message = $"You selected the {plan.PlanName} membership plan.";
+			messageIsError = false;
+			await LoadAsync();
+		}
+		catch (Exception)
+		{
+			message = "Unable to save your membership selection.";
 			messageIsError = true;
 		}
 		finally

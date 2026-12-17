@@ -1,0 +1,536 @@
+@page "/customer-portal"
+@attribute [Authorize]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+
+<PageTitle>My Portal</PageTitle>
+
+<div class="customer-portal">
+
+	<div class="welcome-section">
+		<h1>@(customer is null ? "Welcome!" : $"Welcome, {FirstName(customer.Name)}!")</h1>
+		<p>@(isStaff ? "Your shifts, classes and shortcuts for the day." : "Your upcoming activities and shortcuts, all in one place.")</p>
+	</div>
+
+	@if (isLoading)
+	{
+		<p>Loading your account information...</p>
+	}
+	else if (customer is null)
+	{
+		<p>Your account information could not be loaded.</p>
+	}
+	else
+	{
+		@if (Updated)
+		{
+			<div class="alert alert-success">Your profile has been updated.</div>
+		}
+
+		<div class="summary-grid">
+
+			<div class="portal-card">
+				<h3>My Profile</h3>
+				<p><strong>Name:</strong> @customer.Name</p>
+				<p><strong>Email:</strong> @customer.Email</p>
+				<p><strong>Phone:</strong> @(customer.Phone ?? "Not provided")</p>
+
+				@if (staffMember is not null)
+				{
+					<p><strong>Role:</strong> @staffMember.Role</p>
+					@if (!string.IsNullOrWhiteSpace(staffMember.Certification))
+					{
+						<p><strong>Certifications:</strong> @staffMember.Certification</p>
+					}
+				}
+				else
+				{
+					<p><strong>Account type:</strong> @customer.UserType</p>
+				}
+
+				@if (member is not null)
+				{
+					@if (AgeHelper.HasDateOfBirth(member.DateOfBirth))
+					{
+						<p><strong>Age:</strong> @AgeHelper.CalculateAge(member.DateOfBirth)</p>
+					}
+					else
+					{
+						<div class="alert alert-warning">
+							<p class="mb-2"><strong>Add your date of birth</strong> so you can register for programs.</p>
+							<div class="d-flex gap-2 align-items-center">
+								<input type="date" class="form-control w-auto" @bind="dateOfBirthInput"
+									   max="@DateTime.Today.ToString("yyyy-MM-dd")" />
+								<button type="button" class="btn btn-primary" @onclick="SaveDateOfBirthAsync">Save</button>
+							</div>
+							@if (!string.IsNullOrEmpty(dateOfBirthError))
+							{
+								<p class="text-danger mt-2 mb-0">@dateOfBirthError</p>
+							}
+						</div>
+					}
+				}
+
+				@if (isCustomer)
+				{
+					<a href="/edit-profile" class="btn btn-sm btn-outline-primary">Edit Profile</a>
+					<a href="/change-password" class="btn btn-sm btn-outline-secondary ms-2">Change Password</a>
+				}
+			</div>
+
+			@if (member is not null)
+			{
+				<div class="portal-card">
+					<h3>My Membership</h3>
+
+					@if (member.MembershipPlan is not null)
+					{
+						<p class="mb-1"><strong>@member.MembershipPlan.PlanName</strong></p>
+						<p class="mb-1">@member.MembershipPlan.Price.ToString("C") / @member.MembershipPlan.BillingFrequency</p>
+						<p><strong>Status:</strong> @member.MembershipStatus</p>
+						<a href="/my-membership" class="btn btn-sm btn-primary">Manage Membership</a>
+					}
+					else
+					{
+						<p>You have not selected a membership plan yet.</p>
+						<a href="/available-memberships" class="btn btn-sm btn-primary">View Plans</a>
+					}
+				</div>
+			}
+
+			<div class="portal-card">
+				<h3>Notifications</h3>
+				<p>
+					@if (unreadNotifications > 0)
+					{
+						<strong>@unreadNotifications unread</strong>
+					}
+					else
+					{
+						<span>You're all caught up.</span>
+					}
+				</p>
+				<a href="/notifications" class="btn btn-sm btn-outline-primary">Open Notifications</a>
+			</div>
+
+		</div>
+
+		@if (isStaff)
+		{
+			<div class="portal-card mt-3">
+				<h3>My Upcoming Shifts</h3>
+				@if (shifts.Count == 0)
+				{
+					<p class="text-muted mb-0">No shifts are scheduled for you.</p>
+				}
+				else
+				{
+					<ul class="list-unstyled mb-0">
+						@foreach (var shift in shifts)
+						{
+							<li>
+								<strong>@shift.ShiftStart.ToString("ddd, MMM d")</strong>
+								@shift.ShiftStart.ToString("h:mm tt") &ndash; @shift.ShiftEnd.ToString("h:mm tt")
+								&middot; @shift.AssignedRole, @shift.LocationZone
+							</li>
+						}
+					</ul>
+				}
+			</div>
+
+			@if (ledSessions.Count > 0)
+			{
+				<div class="portal-card mt-3">
+					<h3>Classes I'm Leading</h3>
+					<ul class="list-unstyled mb-0">
+						@foreach (var s in ledSessions)
+						{
+							<li>
+								<strong>@s.Name</strong>
+								&middot; @s.Start.ToString("ddd, MMM d h:mm tt")
+								&middot; @s.Room
+							</li>
+						}
+					</ul>
+				</div>
+			}
+		}
+		else
+		{
+			<div class="portal-card mt-3">
+				<h3>Coming Up</h3>
+
+				@if (upcomingReservations.Count == 0 && upcomingAppointments.Count == 0)
+				{
+					<p class="text-muted mb-2">Nothing is booked yet.</p>
+					<a href="/classes" class="btn btn-sm btn-primary">Browse Classes</a>
+				}
+				else
+				{
+					<ul class="list-unstyled mb-2">
+						@foreach (var r in upcomingReservations)
+						{
+							<li>
+								<strong>@r.Name</strong>
+								&middot; @r.Start.ToString("ddd, MMM d h:mm tt")
+								@if (r.Attendee is not null)
+								{
+									<span>&middot; for @r.Attendee</span>
+								}
+								@if (r.Waitlisted)
+								{
+									<span class="badge bg-warning text-dark ms-1">Waitlisted</span>
+								}
+							</li>
+						}
+						@foreach (var a in upcomingAppointments)
+						{
+							<li>
+								<strong>@a.SessionType</strong> with @a.Trainer
+								&middot; @a.Start.ToString("ddd, MMM d h:mm tt")
+							</li>
+						}
+					</ul>
+					<a href="/my-reservations" class="btn btn-sm btn-outline-primary">My Reservations</a>
+					@if (isMember)
+					{
+						<a href="/my-appointments" class="btn btn-sm btn-outline-primary ms-2">My Appointments</a>
+					}
+				}
+			</div>
+
+			@if (canManageHousehold)
+			{
+				<div class="portal-card mt-3">
+					<h3>My Household</h3>
+
+					@if (dependents.Count == 0)
+					{
+						<p>You have not added any dependents yet.</p>
+					}
+					else
+					{
+						<ul class="list-unstyled">
+							@foreach (var dependent in dependents)
+							{
+								<li class="mb-2">
+									<strong>@dependent.Name</strong>
+									&mdash;
+									@(AgeHelper.HasDateOfBirth(dependent.DateOfBirth)
+										? $"age {AgeHelper.CalculateAge(dependent.DateOfBirth)}"
+										: "age not set")
+									<a href="/classes?dependent=@dependent.UserId" class="btn btn-sm btn-outline-primary ms-2">
+										Register for programs
+									</a>
+								</li>
+							}
+						</ul>
+					}
+
+					<a href="/my-household?add=true" class="btn btn-sm btn-primary">Add Dependent</a>
+
+					@if (dependents.Count > 0)
+					{
+						<a href="/my-household" class="btn btn-sm btn-outline-primary ms-2">Manage Household</a>
+					}
+				</div>
+			}
+		}
+
+		<h3 class="mt-4">Shortcuts</h3>
+		<div class="portal-grid">
+			@foreach (var shortcut in Shortcuts())
+			{
+				<a href="@shortcut.Href" class="shortcut-card">
+					<strong>@shortcut.Label</strong>
+					<span>@shortcut.Description</span>
+				</a>
+			}
+		</div>
+
+		@if (isCustomer)
+		{
+			<div class="portal-card mt-4">
+				<h3>Account Settings</h3>
+
+				@if (!confirmingDeactivation)
+				{
+					<p>Deactivating your account logs you out and prevents you from signing in again.</p>
+					<button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => confirmingDeactivation = true">
+						Deactivate Account
+					</button>
+				}
+				else
+				{
+					<div class="alert alert-danger" role="alert">
+						<p class="mb-2"><strong>Are you sure you want to deactivate your account?</strong></p>
+						@* A real form post (not a click handler) so the server can clear the login cookie. *@
+						<form method="post" action="/deactivate-account" class="d-flex gap-2">
+							<AntiforgeryToken />
+							<button type="submit" class="btn btn-danger">Yes, deactivate my account</button>
+							<button type="button" class="btn btn-secondary" @onclick="() => confirmingDeactivation = false">Cancel</button>
+						</form>
+					</div>
+				}
+			</div>
+		}
+	}
+</div>
+
+@code {
+	[SupplyParameterFromQuery]
+	private bool Updated { get; set; }
+
+	private ClaimsPrincipal? principal;
+	private User? customer;
+	private Member? member;
+	private Staff? staffMember;
+	private bool isLoading = true;
+	private bool isStaff;
+	private bool isCustomer;
+	private bool isMember;
+	private bool confirmingDeactivation;
+	private bool canManageHousehold;
+	private int unreadNotifications;
+	private List<Member> dependents = new();
+	private List<StaffSchedule> shifts = new();
+	private List<LedSession> ledSessions = new();
+	private List<ReservationRow> upcomingReservations = new();
+	private List<AppointmentRow> upcomingAppointments = new();
+
+	// Only shown to members who have no date of birth on file yet.
+	private DateTime? dateOfBirthInput;
+	private string? dateOfBirthError;
+
+	private sealed record Shortcut(string Href, string Label, string Description);
+	private sealed record LedSession(string Name, DateTime Start, string Room);
+	private sealed record ReservationRow(string Name, DateTime Start, string? Attendee, bool Waitlisted);
+	private sealed record AppointmentRow(string SessionType, string Trainer, DateTime Start);
+
+	private static string FirstName(string name) => name.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? name;
+
+	private bool Can(string permission) => principal?.HasClaim(Permissions.ClaimType, permission) == true;
+
+	// Only links the signed-in person can actually open.
+	private List<Shortcut> Shortcuts()
+	{
+		var list = new List<Shortcut>();
+
+		if (isStaff)
+		{
+			if (Can(Permissions.ProcessCheckIn))
+			{
+				list.Add(new("/front-desk", "Front Desk", "Check members and guests in."));
+			}
+
+			if (Can(Permissions.ProcessPayments))
+			{
+				list.Add(new("/payments", "Payments", "Take payments and handle refunds."));
+			}
+
+			if (Can(Permissions.RecordAttendance))
+			{
+				list.Add(new("/attendance", "Attendance", "Record attendance for your sessions."));
+			}
+
+			if (Can(Permissions.ManageAvailability))
+			{
+				list.Add(new("/trainer-schedule", "Trainer Schedule", "Set your availability and see appointments."));
+			}
+
+			list.Add(new("/staff-schedule", "Staff Schedule", "See your shifts and qualifications."));
+			list.Add(new("/maintenance", "Maintenance", "View and report equipment problems."));
+		}
+		else
+		{
+			list.Add(new("/classes", "Classes & Programs", "Browse and register for activities."));
+			list.Add(new("/my-reservations", "My Reservations", "View or cancel your bookings."));
+			list.Add(new("/trainers", "Trainers", "Find a trainer and book a session."));
+
+			if (isMember)
+			{
+				list.Add(new("/my-appointments", "My Appointments", "Reschedule or cancel appointments."));
+				list.Add(new("/my-access", "My Access", "Your card, key fob and digital ID."));
+			}
+
+			list.Add(new("/my-attendance", "My Attendance", "Past check-ins and participation."));
+			list.Add(new("/billing", "Billing History", "Charges, payments and receipts."));
+			list.Add(new("/guest-registration", "Guest Day Pass", "Register a guest for a visit."));
+		}
+
+		list.Add(new("/policies", "Waivers & Policies", "Sign waivers and read the rules."));
+		list.Add(new("/amenities", "Hours & Amenities", "When we're open and what's available."));
+		return list;
+	}
+
+	private async Task SaveDateOfBirthAsync()
+	{
+		dateOfBirthError = null;
+
+		if (member is null || dateOfBirthInput is not DateTime dateOfBirth)
+		{
+			dateOfBirthError = "Please enter your date of birth.";
+			return;
+		}
+
+		if (dateOfBirth.Date > DateTime.Today || AgeHelper.CalculateAge(dateOfBirth) < ServiceCatalog.AdultAge)
+		{
+			dateOfBirthError = "Members must be 18 or older. Children are added as dependents under My Household.";
+			return;
+		}
+
+		await using var context = await DbFactory.CreateDbContextAsync();
+
+		// Only fills in a missing value; a date of birth that is already on file is never overwritten here.
+		var stored = await context.Members.FirstOrDefaultAsync(m => m.UserId == member.UserId);
+		if (stored is not null && !AgeHelper.HasDateOfBirth(stored.DateOfBirth))
+		{
+			stored.DateOfBirth = dateOfBirth.Date;
+			await context.SaveChangesAsync();
+			member.DateOfBirth = stored.DateOfBirth;
+		}
+	}
+
+	private async Task LoadHouseholdAsync(WellnessCenterContext context, Member guardian)
+	{
+		// Members with no household can start one by adding a dependent.
+		if (guardian.LinkedHouseholdId is not int householdId)
+		{
+			canManageHousehold = true;
+			return;
+		}
+
+		var isPrimaryGuardian = await context.Households
+			.AnyAsync(h => h.HouseholdId == householdId && h.PrimaryGuardianId == guardian.UserId);
+
+		if (!isPrimaryGuardian)
+		{
+			return;
+		}
+
+		canManageHousehold = true;
+		dependents = await context.Members
+			.AsNoTracking()
+			.Where(m => m.LinkedHouseholdId == householdId && m.UserId != guardian.UserId)
+			.OrderBy(m => m.Name)
+			.ToListAsync();
+	}
+
+	private async Task LoadBookingsAsync(WellnessCenterContext context, Member self)
+	{
+		var now = DateTime.Now;
+		var names = dependents.ToDictionary(d => d.UserId, d => d.Name);
+		names[self.UserId] = self.Name;
+		var attendeeIds = names.Keys.ToList();
+
+		var rows = await (from r in context.Reservations.AsNoTracking()
+						  join s in context.ProgramSessions.AsNoTracking() on r.ProgramSessionId equals s.SessionId
+						  where attendeeIds.Contains(r.MemberId)
+							  && (r.Status == ReservationStatus.Confirmed || r.Status == ReservationStatus.Waitlisted)
+							  && s.EndTime >= now && !s.IsCancelled
+						  orderby s.StartTime
+						  select new { r.MemberId, r.Status, s.ServiceId, s.StartTime })
+			.Take(4).ToListAsync();
+
+		var serviceIds = rows.Select(r => r.ServiceId).Distinct().ToList();
+		var serviceNames = await context.ServiceCatalogs.AsNoTracking()
+			.Where(c => serviceIds.Contains(c.ServiceId))
+			.ToDictionaryAsync(c => c.ServiceId, c => c.ServiceName);
+
+		upcomingReservations = rows.Select(r => new ReservationRow(
+			serviceNames.GetValueOrDefault(r.ServiceId, "Class"),
+			r.StartTime,
+			r.MemberId == self.UserId ? null : names.GetValueOrDefault(r.MemberId),
+			r.Status == ReservationStatus.Waitlisted)).ToList();
+
+		var appointments = await context.TrainerAppointments.AsNoTracking()
+			.Where(a => a.MemberId == self.UserId && a.Status == TrainerAppointmentStatus.Scheduled && a.DateTime >= now)
+			.OrderBy(a => a.DateTime)
+			.Take(3).ToListAsync();
+		var trainerIds = appointments.Select(a => a.TrainerId).Distinct().ToList();
+		var trainerNames = await context.Staff.AsNoTracking()
+			.Where(s => trainerIds.Contains(s.UserId))
+			.ToDictionaryAsync(s => s.UserId, s => s.Name);
+
+		upcomingAppointments = appointments.Select(a => new AppointmentRow(
+			a.SessionType, trainerNames.GetValueOrDefault(a.TrainerId, "your trainer"), a.DateTime)).ToList();
+	}
+
+	private async Task LoadStaffWorkAsync(WellnessCenterContext context, int staffId)
+	{
+		var now = DateTime.Now;
+
+		shifts = await context.StaffSchedules.AsNoTracking()
+			.Where(s => s.StaffId == staffId && s.ShiftEnd >= now)
+			.OrderBy(s => s.ShiftStart)
+			.Take(4).ToListAsync();
+
+		var sessions = await context.ProgramSessions.AsNoTracking()
+			.Where(s => s.InstructorId == staffId && s.StartTime >= now && !s.IsCancelled)
+			.OrderBy(s => s.StartTime)
+			.Take(4).ToListAsync();
+		var serviceIds = sessions.Select(s => s.ServiceId).Distinct().ToList();
+		var serviceNames = await context.ServiceCatalogs.AsNoTracking()
+			.Where(c => serviceIds.Contains(c.ServiceId))
+			.ToDictionaryAsync(c => c.ServiceId, c => c.ServiceName);
+
+		ledSessions = sessions.Select(s => new LedSession(
+			serviceNames.GetValueOrDefault(s.ServiceId, "Class"), s.StartTime, s.RoomLocation)).ToList();
+	}
+
+	protected override async Task OnInitializedAsync()
+	{
+		try
+		{
+			var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+			principal = authState.User;
+			isStaff = principal.IsInRole("Staff");
+			isMember = principal.IsInRole("Member");
+			isCustomer = isMember || principal.IsInRole("HouseholdAccount");
+
+			var userIdValue = principal.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+			if (!int.TryParse(userIdValue, out var userId))
+			{
+				return;
+			}
+
+			await using var context = await DbFactory.CreateDbContextAsync();
+
+			customer = await context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.UserId == userId);
+			if (customer is null)
+			{
+				return;
+			}
+
+			unreadNotifications = await context.Notifications.CountAsync(n => n.UserId == userId && n.ReadAt == null);
+
+			if (isStaff)
+			{
+				staffMember = await context.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == userId);
+				await LoadStaffWorkAsync(context, userId);
+				return;
+			}
+
+			member = await context.Members
+				.AsNoTracking()
+				.Include(m => m.MembershipPlan)
+				.FirstOrDefaultAsync(m => m.UserId == userId);
+
+			if (member is not null)
+			{
+				await LoadHouseholdAsync(context, member);
+				await LoadBookingsAsync(context, member);
+			}
+		}
+		finally
+		{
+			isLoading = false;
+		}
+	}
+}

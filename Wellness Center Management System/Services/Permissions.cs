@@ -14,6 +14,7 @@ namespace Wellness_Center_Management_System.Services
         public const string ViewAuditLog = "ViewAuditLog";
         public const string ManageMembers = "ManageMembers";
         public const string ManagePricing = "ManagePricing";
+        public const string ManageServices = "ManageServices";
         public const string ViewReports = "ViewReports";
         public const string ManageBilling = "ManageBilling";
         public const string SendAnnouncements = "SendAnnouncements";
@@ -34,6 +35,7 @@ namespace Wellness_Center_Management_System.Services
             (ViewAuditLog, "View the audit log and security events"),
             (ManageMembers, "Add, edit and remove member records"),
             (ManagePricing, "Change membership plans and program prices"),
+            (ManageServices, "Edit the services and amenities catalog (administrators only)"),
             (ViewReports, "Generate and export reports"),
             (ManageBilling, "Run recurring billing and approve refunds and adjustments"),
             (SendAnnouncements, "Send announcements and emergency broadcasts"),

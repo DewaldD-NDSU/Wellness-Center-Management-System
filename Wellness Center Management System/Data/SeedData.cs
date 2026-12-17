@@ -848,6 +848,108 @@ namespace Wellness_Center_Management_System.Data
             context.SaveChanges();
         }
 
+        // More people in every staff role (at least three of each, including youth instructors, and extra managers), so rosters, shifts,
+        // trainer lists and class instructors have more than one person to show. Only people who don't exist yet are added, and only
+        // those new people get shifts and classes, so anything changed or removed in the app is left alone.
+        private static void EnsureStaffRoster(WellnessCenterContext context)
+        {
+            var roster = new (string Name, string Email, string Role, string Certification, string Zone, int StartHour)[]
+            {
+                ("Sam Okafor", "sam.okafor@example.com", "Front Desk Associate", "First Aid and CPR", "Front Desk", 8),
+                ("Drew Hartley", "drew.hartley@example.com", "Front Desk Associate", "First Aid Certified", "Front Desk", 12),
+                ("Taylor Brandt", "taylor.brandt@example.com", "Personal Trainer", "Certified Personal Trainer", "Training Floor", 8),
+                ("Jordan Keller", "jordan.keller@example.com", "Personal Trainer", "Certified Personal Trainer and Nutrition Coach", "Training Floor", 10),
+                ("Alex Moreno", "alex.moreno@example.com", "Strength Trainer", "Strength and Conditioning Specialist", "Training Floor", 6),
+                ("Sky Lindqvist", "sky.lindqvist@example.com", "Strength Trainer", "Certified Strength Coach", "Training Floor", 9),
+                ("Reese Alvarez", "reese.alvarez@example.com", "Fitness Instructor", "Group Fitness Instructor, CPR/AED", "Studio A", 9),
+                ("Peyton Gallagher", "peyton.gallagher@example.com", "Fitness Instructor", "Group Fitness Certification, CPR/AED", "Studio B", 16),
+                ("Robin Castillo", "robin.castillo@example.com", "Youth Instructor", "Youth Fitness Specialist, CPR/AED", "Studio B", 13),
+                ("Sasha Whitman", "sasha.whitman@example.com", "Youth Instructor", "Youth Coaching Certification, CPR/AED", "Gym", 14),
+                ("Devon Park", "devon.park@example.com", "Youth Instructor", "Youth Aquatics Instructor, CPR/AED", "Pool", 13),
+                ("Marcus Doyle", "marcus.doyle@example.com", "Maintenance Technician", "Facility Maintenance Certification", "Facility Operations", 7),
+                ("Ellis Novak", "ellis.novak@example.com", "Maintenance Technician", "Certified Maintenance Technician", "Pool", 12),
+                ("Harlow Bennett", "harlow.bennett@example.com", RoleCatalog.Manager, "Recreation Facility Management", "Facility Operations", 8),
+                ("Sidney Frost", "sidney.frost@example.com", RoleCatalog.Manager, "Fitness Program Management", "Facility Operations", 12)
+            };
+
+            var hasher = new PasswordHasher<User>();
+            var created = new List<(Staff Person, string Zone, int StartHour)>();
+            for (var i = 0; i < roster.Length; i++)
+            {
+                var entry = roster[i];
+                if (context.Staff.Any(s => s.Email == entry.Email))
+                {
+                    continue;
+                }
+
+                var person = new Staff
+                {
+                    Name = entry.Name,
+                    Email = entry.Email,
+                    Phone = $"701-555-{300 + i:D4}",
+                    AccessCardId = $"SEED-STAFF-{10 + i:D3}",
+                    CreatedAt = DateTime.UtcNow,
+                    UserType = "Staff",
+                    Certification = entry.Certification,
+                    Role = entry.Role,
+                    Status = StaffStatus.Active
+                };
+                person.PasswordHash = hasher.HashPassword(person, SeedPassword);
+                context.Staff.Add(person);
+                created.Add((person, entry.Zone, entry.StartHour));
+            }
+
+            if (created.Count == 0)
+            {
+                return;
+            }
+
+            context.SaveChanges();
+
+            var today = DateTime.Today;
+            for (var i = 0; i < created.Count; i++)
+            {
+                var (person, zone, startHour) = created[i];
+                foreach (var day in new[] { 2 + i % 2, 4 + i % 2 })
+                {
+                    var shiftStart = today.AddDays(day).AddHours(startHour);
+                    context.StaffSchedules.Add(new StaffSchedule
+                    {
+                        StaffId = person.UserId, AssignedRole = person.Role, LocationZone = zone,
+                        ShiftStart = shiftStart, ShiftEnd = shiftStart.AddHours(7)
+                    });
+                }
+            }
+
+            // Each new group-fitness and youth instructor leads an upcoming class that matches their qualifications.
+            var classes = new (string Email, string Program, string Room, int Day, int Hour, int Capacity)[]
+            {
+                ("reese.alvarez@example.com", "Yoga", "Studio A", 3, 18, 14),
+                ("peyton.gallagher@example.com", "Pilates", "Studio B", 5, 17, 12),
+                ("robin.castillo@example.com", "Junior Yoga", "Studio B", 4, 16, 12),
+                ("sasha.whitman@example.com", "Teen Fitness Basics", "Training Floor", 5, 16, 10),
+                ("devon.park@example.com", "Kids Swim Lessons", "Pool", 6, 16, 8)
+            };
+            foreach (var lesson in classes)
+            {
+                var instructor = created.Select(c => c.Person).FirstOrDefault(p => p.Email == lesson.Email);
+                var serviceId = context.ServiceCatalogs.Where(s => s.ServiceName == lesson.Program).Select(s => (int?)s.ServiceId).FirstOrDefault();
+                if (instructor is null || serviceId is not int service)
+                {
+                    continue;
+                }
+
+                var sessionStart = today.AddDays(lesson.Day).AddHours(lesson.Hour);
+                context.ProgramSessions.Add(new ProgramSession
+                {
+                    ServiceId = service, InstructorId = instructor.UserId, RoomLocation = lesson.Room,
+                    StartTime = sessionStart, EndTime = sessionStart.AddHours(1), MaxCapacity = lesson.Capacity, ReservedCount = 0
+                });
+            }
+
+            context.SaveChanges();
+        }
+
         // Idempotent top-up that runs on every startup, so databases seeded earlier get the newer data too.
         private static void EnsureReferenceData(WellnessCenterContext context)
         {
@@ -855,6 +957,7 @@ namespace Wellness_Center_Management_System.Data
             EnsureDatesOfBirth(context);
             EnsureYouthPrograms(context);
             EnsureYouthConsentsAndRegistrations(context);
+            EnsureStaffRoster(context);
             EnsureTrainers(context);
             EnsureAttendanceHistory(context);
             EnsureBilling(context);
@@ -1902,7 +2005,19 @@ namespace Wellness_Center_Management_System.Data
                     "General fitness, Weight loss, Mobility"),
                 ["riley.chen@example.com"] = (
                     "Riley coaches strength and conditioning with a focus on safe technique and steady progress.",
-                    "Strength training, Sports conditioning, Fitness assessments")
+                    "Strength training, Sports conditioning, Fitness assessments"),
+                ["taylor.brandt@example.com"] = (
+                    "Taylor builds approachable, goal-focused programs for members of every fitness level.",
+                    "General fitness, Weight loss, Functional training"),
+                ["jordan.keller@example.com"] = (
+                    "Jordan pairs training with practical nutrition habits that fit into a busy week.",
+                    "Nutrition coaching, Fat loss, Fitness assessments"),
+                ["alex.moreno@example.com"] = (
+                    "Alex teaches the big lifts with careful coaching on form and progression.",
+                    "Powerlifting basics, Muscle building, Sports conditioning"),
+                ["sky.lindqvist@example.com"] = (
+                    "Sky helps members rebuild strength and mobility after time away or injury.",
+                    "Mobility, Recovery, Strength training")
             };
 
             foreach (var (email, profile) in profiles)
@@ -1923,7 +2038,11 @@ namespace Wellness_Center_Management_System.Data
             var hours = new Dictionary<string, (int Start, int End)[]>
             {
                 ["jamie.rivera@example.com"] = new[] { (9, 12), (14, 18) },
-                ["riley.chen@example.com"] = new[] { (7, 11), (16, 19) }
+                ["riley.chen@example.com"] = new[] { (7, 11), (16, 19) },
+                ["taylor.brandt@example.com"] = new[] { (8, 12), (13, 17) },
+                ["jordan.keller@example.com"] = new[] { (10, 14), (15, 19) },
+                ["alex.moreno@example.com"] = new[] { (6, 10), (17, 20) },
+                ["sky.lindqvist@example.com"] = new[] { (9, 13), (14, 16) }
             };
 
             foreach (var (email, windows) in hours)

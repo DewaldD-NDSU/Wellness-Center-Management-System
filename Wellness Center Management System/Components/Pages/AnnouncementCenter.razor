@@ -1,0 +1,23 @@
+@page "/announcements"
+@page "/delivery-log"
+@attribute [Authorize]
+
+<HubTabs Tabs="tabs" Context="tab">
+	@switch (tab.Href)
+	{
+		case "delivery-log":
+			<DeliveryLog />
+			break;
+		default:
+			<Announcements />
+			break;
+	}
+</HubTabs>
+
+@code {
+	private static readonly IReadOnlyList<HubTabItem> tabs = new[]
+	{
+		new HubTabItem("announcements", "Announcements", new[] { Permissions.SendAnnouncements }),
+		new HubTabItem("delivery-log", "Delivery Log", new[] { Permissions.SendAnnouncements })
+	};
+}

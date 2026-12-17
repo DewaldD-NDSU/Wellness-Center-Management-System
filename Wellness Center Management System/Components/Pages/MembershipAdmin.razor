@@ -1,0 +1,28 @@
+@page "/members"
+@page "/membership-requests"
+@page "/memberships"
+@attribute [Authorize]
+
+<HubTabs Tabs="tabs" Context="tab">
+	@switch (tab.Href)
+	{
+		case "membership-requests":
+			<MembershipRequests />
+			break;
+		case "memberships":
+			<Memberships />
+			break;
+		default:
+			<Members />
+			break;
+	}
+</HubTabs>
+
+@code {
+	private static readonly IReadOnlyList<HubTabItem> tabs = new[]
+	{
+		new HubTabItem("members", "Members", new[] { Permissions.ManageMembers }),
+		new HubTabItem("membership-requests", "Requests", new[] { Permissions.ManageMembers }),
+		new HubTabItem("memberships", "Plans", new[] { Permissions.ManagePricing })
+	};
+}

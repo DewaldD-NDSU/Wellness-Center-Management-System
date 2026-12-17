@@ -1,4 +1,4 @@
-﻿@page "/available-memberships"
+@page "/available-memberships"
 
 @using Microsoft.EntityFrameworkCore
 @using Wellness_Center_Management_System.Data
@@ -9,102 +9,56 @@
 <PageTitle>Available Memberships</PageTitle>
 
 <div class="container mt-4">
-    <div class="text-center mb-4">
-        <h1>Available Membership Plans</h1>
-        <p>Explore our membership options and find the plan that works best for you.</p>
-    </div>
+	<div class="text-center mb-4">
+		<h1>Available Membership Plans</h1>
+		<p>Explore our membership options and find the plan that works best for you.</p>
+	</div>
 
-    @if (isLoading)
-    {
-        <p class="text-center">Loading membership plans...</p>
-    }
-    else if (!string.IsNullOrEmpty(errorMessage))
-    {
-        <div class="alert alert-danger">@errorMessage</div>
-    }
-    else if (membershipPlans.Count == 0)
-    {
-        <div class="alert alert-info">
-            There are currently no available membership plans.
-        </div>
-    }
-    else
-    {
-        <div class="row g-4">
-            @foreach (var plan in membershipPlans)
-            {
-                <div class="col-md-6 col-lg-4">
-                    <div class="card h-100 shadow-sm">
-                        <div class="card-body">
-                            <h3 class="card-title">@plan.PlanName</h3>
-
-                            <h2 class="my-3">
-                                @plan.Price.ToString("C")
-                                <span class="fs-6 text-muted">
-                                    / @plan.BillingFrequency
-                                </span>
-                            </h2>
-
-                            <p class="card-text">
-                                @plan.Description
-                            </p>
-
-                            <hr />
-
-                            <h5>Included Benefits</h5>
-
-                            @if (plan.IncludedBenefits.Count > 0)
-                            {
-                                <ul>
-                                    @foreach (var benefit in plan.IncludedBenefits)
-                                    {
-                                        <li>@benefit</li>
-                                    }
-                                </ul>
-                            }
-                            else
-                            {
-                                <p class="text-muted">
-                                    Benefits have not been listed.
-                                </p>
-                            }
-
-                            <p class="text-muted mb-0">
-                                Membership Tier: @plan.TierLevel
-                            </p>
-                        </div>
-                    </div>
-                </div>
-            }
-        </div>
-    }
+	@if (isLoading)
+	{
+		<p class="text-center">Loading membership plans...</p>
+	}
+	else if (!string.IsNullOrEmpty(errorMessage))
+	{
+		<div class="alert alert-danger">@errorMessage</div>
+	}
+	else if (membershipPlans.Count == 0)
+	{
+		<div class="alert alert-info">
+			There are currently no available membership plans.
+		</div>
+	}
+	else
+	{
+		<PlanCards Plans="membershipPlans" />
+	}
 </div>
 
 @code {
-    private List<MembershipPlan> membershipPlans = new();
+	private List<MembershipPlan> membershipPlans = new();
 
-    private bool isLoading = true;
-    private string? errorMessage;
+	private bool isLoading = true;
+	private string? errorMessage;
 
-    protected override async Task OnInitializedAsync()
-    {
-        try
-        {
-            await using var db = await DbFactory.CreateDbContextAsync();
+	protected override async Task OnInitializedAsync()
+	{
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
 
-            membershipPlans = await db.MembershipPlans
-                .AsNoTracking()
-                .Where(plan => plan.ActiveStatus)
-                .OrderBy(plan => plan.TierLevel)
-                .ToListAsync();
-        }
-        catch (Exception)
-        {
-            errorMessage = "Unable to load membership plans. Please try again later.";
-        }
-        finally
-        {
-            isLoading = false;
-        }
-    }
+			membershipPlans = await db.MembershipPlans
+				.AsNoTracking()
+				.Where(plan => plan.ActiveStatus)
+				.OrderBy(plan => plan.TierLevel)
+				.ToListAsync();
+		}
+		catch (Exception)
+		{
+			errorMessage = "Unable to load membership plans. Please try again later.";
+		}
+		finally
+		{
+			isLoading = false;
+		}
+	}
 }

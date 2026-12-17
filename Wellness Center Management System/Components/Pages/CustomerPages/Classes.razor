@@ -137,12 +137,12 @@
 
                             <p>
                                 <strong>Age Requirements:</strong>
-                                @fitnessClass.AgeMin - @fitnessClass.AgeMax
+                                @ServiceCatalog.DescribeAges(fitnessClass.AgeMin, fitnessClass.AgeMax)
                             </p>
 
                             <p>
                                 <strong>Membership Tier Required:</strong>
-                                @fitnessClass.PrerequisiteTier
+                                @ServiceCatalog.DescribeTier(fitnessClass.PrerequisiteTier)
                             </p>
 
                             <p>
@@ -627,7 +627,7 @@
                   memberAge > service.AgeMax))
         {
             service.EligibilityReasons.Add(
-                $"This service requires an age between {service.AgeMin} and {service.AgeMax}.");
+                $"This service is for {ServiceCatalog.DescribeAges(service.AgeMin, service.AgeMax).ToLowerInvariant()}.");
         }
 
         service.IsEligible =

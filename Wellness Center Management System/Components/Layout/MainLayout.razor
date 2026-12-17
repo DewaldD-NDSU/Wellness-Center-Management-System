@@ -14,13 +14,7 @@
                     <div class="d-flex align-items-center gap-3">
                         <NotificationBell />
                         <span>
-                            @* Only roles that can open the customer portal get a link to it. *@
-                            <AuthorizeView Roles="Member,HouseholdAccount" Context="portalUser">
-                                <Authorized>
-                                    <a href="customer-portal" title="View my account">@context.User.Identity?.Name</a>
-                                </Authorized>
-                                <NotAuthorized>@context.User.Identity?.Name</NotAuthorized>
-                            </AuthorizeView>
+                            <a href="customer-portal" title="View my account">@context.User.Identity?.Name</a>
                             (@string.Join(", ", context.User.FindAll(System.Security.Claims.ClaimTypes.Role).Select(c => c.Value)))
                         </span>
                         <form method="post" action="/logout">

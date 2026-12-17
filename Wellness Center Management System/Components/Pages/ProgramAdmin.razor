@@ -1,0 +1,23 @@
+@page "/schedule-manager"
+@page "/services"
+@attribute [Authorize]
+
+<HubTabs Tabs="tabs" Context="tab">
+	@switch (tab.Href)
+	{
+		case "services":
+			<Wellness_Center_Management_System.Components.Pages.Services />
+			break;
+		default:
+			<ScheduleManager />
+			break;
+	}
+</HubTabs>
+
+@code {
+	private static readonly IReadOnlyList<HubTabItem> tabs = new[]
+	{
+		new HubTabItem("schedule-manager", "Classes & Programs", new[] { Permissions.ManageSchedules }),
+		new HubTabItem("services", "Services Catalog", new[] { Permissions.ManageServices })
+	};
+}

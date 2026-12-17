@@ -1,0 +1,76 @@
+.customer-portal {
+    color: #1e293b;
+}
+
+.welcome-section {
+    margin-bottom: 1.5rem;
+}
+
+    .welcome-section h1 {
+        font-size: 1.8rem;
+        font-weight: 700;
+        color: #142b45;
+        margin-bottom: 0.4rem;
+    }
+
+    .welcome-section p {
+        color: #64748b;
+        margin: 0;
+    }
+
+.summary-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+}
+
+.portal-card {
+    background: white;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 1.25rem;
+}
+
+    .portal-card h3 {
+        color: #142b45;
+        font-size: 1.1rem;
+        font-weight: 700;
+        margin-bottom: 0.75rem;
+    }
+
+    .portal-card p {
+        margin-bottom: 0.4rem;
+    }
+
+.portal-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 0.75rem;
+}
+
+.shortcut-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 1rem;
+    background: #eff6ff;
+    border-radius: 10px;
+    text-decoration: none;
+    color: #1d4ed8;
+    transition: background-color 0.2s ease;
+}
+
+    .shortcut-card span {
+        color: #475569;
+        font-size: 0.85rem;
+    }
+
+    .shortcut-card:hover {
+        background: #dbeafe;
+    }
+
+@media (max-width: 1000px) {
+    .summary-grid {
+        grid-template-columns: 1fr;
+    }
+}

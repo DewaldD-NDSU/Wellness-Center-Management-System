@@ -1,5 +1,3 @@
-@page "/schedule-manager"
-@attribute [Authorize(Policy = Permissions.ManageSchedules)]
 
 @using System.Security.Claims
 @using Microsoft.AspNetCore.Components.Authorization
@@ -138,6 +136,7 @@
 						<div class="col-md-2">
 							<label class="form-label" for="pAgeMax">Max age</label>
 							<input id="pAgeMax" type="number" min="0" max="120" class="form-control" @bind="pAgeMax" />
+							<div class="form-text">@ServiceCatalog.NoAgeLimit = no upper limit.</div>
 						</div>
 						<div class="col-md-3">
 							<label class="form-label" for="pTier">Membership tier required</label>
@@ -258,8 +257,8 @@
 					{
 						<tr>
 							<td>@program.ServiceName<div class="small text-muted">@program.Description</div></td>
-							<td>@program.AgeMin–@program.AgeMax</td>
-							<td>@program.PrerequisiteTier</td>
+							<td>@program.AgeRangeText</td>
+							<td>@program.TierText</td>
 							<td>@(program.ProviderQualifications ?? "None")</td>
 							<td>@(program.IsAvailable ? "Available" : "Unavailable")</td>
 							<td><button class="btn btn-sm btn-outline-primary" @onclick="() => EditProgram(program)">Edit</button></td>
@@ -303,7 +302,7 @@
 	private string pQual = string.Empty;
 	private decimal pPrice;
 	private int pAgeMin = 18;
-	private int pAgeMax = 99;
+	private int pAgeMax = ServiceCatalog.NoAgeLimit;
 	private int pTier = 1;
 	private bool pAvailable = true;
 
@@ -448,7 +447,7 @@
 		pQual = string.Empty;
 		pPrice = 0;
 		pAgeMin = 18;
-		pAgeMax = 99;
+		pAgeMax = ServiceCatalog.NoAgeLimit;
 		pTier = 1;
 		pAvailable = true;
 		message = null;

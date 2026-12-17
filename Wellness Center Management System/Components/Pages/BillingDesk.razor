@@ -1,0 +1,28 @@
+@page "/payments"
+@page "/billing-adjustments"
+@page "/billing-manager"
+@attribute [Authorize(Roles = "Staff")]
+
+<HubTabs Tabs="tabs" Context="tab">
+	@switch (tab.Href)
+	{
+		case "billing-adjustments":
+			<BillingAdjustments />
+			break;
+		case "billing-manager":
+			<BillingManager />
+			break;
+		default:
+			<Payments />
+			break;
+	}
+</HubTabs>
+
+@code {
+	private static readonly IReadOnlyList<HubTabItem> tabs = new[]
+	{
+		new HubTabItem("payments", "Process Payments", new[] { Permissions.ProcessPayments }),
+		new HubTabItem("billing-adjustments", "Refunds & Adjustments", new[] { Permissions.ProcessPayments, Permissions.ManageBilling }),
+		new HubTabItem("billing-manager", "Recurring Billing", new[] { Permissions.ManageBilling })
+	};
+}

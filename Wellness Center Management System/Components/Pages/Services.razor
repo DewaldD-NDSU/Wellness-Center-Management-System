@@ -1,6 +1,4 @@
-﻿@page "/services"
-@attribute [Authorize(Policy = Permissions.ManagePricing)]
-
+﻿
 @using Microsoft.EntityFrameworkCore
 @using Wellness_Center_Management_System.Data
 @using Wellness_Center_Management_System.Models
@@ -66,6 +64,7 @@
                        min="0"
                        max="120"
                        @bind="formService.AgeMax" />
+                <small class="text-muted">Use @ServiceCatalog.NoAgeLimit for no upper age limit (shown as "and higher").</small>
             </div>
 
             <div class="form-group">
@@ -133,12 +132,12 @@
 
                     <p>
                         <strong>Age:</strong>
-                        @service.AgeMin - @service.AgeMax
+                        @ServiceCatalog.DescribeAges(service.AgeMin, service.AgeMax)
                     </p>
 
                     <p>
                         <strong>Required Tier:</strong>
-                        @service.PrerequisiteTier
+                        @ServiceCatalog.DescribeTier(service.PrerequisiteTier)
                     </p>
 
                     <span class="badge @(service.IsAvailable ? "bg-success" : "bg-danger")">
@@ -171,8 +170,8 @@
                             <tr>
                                 <td>@service.ServiceName</td>
                                 <td>@service.Price.ToString("C")</td>
-                                <td>@service.AgeMin - @service.AgeMax</td>
-                                <td>@service.PrerequisiteTier</td>
+                                <td>@ServiceCatalog.DescribeAges(service.AgeMin, service.AgeMax)</td>
+                                <td>@ServiceCatalog.DescribeTier(service.PrerequisiteTier)</td>
                                 <td>@(service.ProviderQualifications ?? "Not specified")</td>
                                 <td>@(service.IsAvailable ? "Available" : "Unavailable")</td>
                                 <td>
@@ -261,7 +260,7 @@
         {
             IsAvailable = true,
             AgeMin = 0,
-            AgeMax = 120
+            AgeMax = ServiceCatalog.NoAgeLimit
         };
 
         errorMessage = "";
@@ -443,7 +442,7 @@
         public string Description { get; set; } = "";
         public decimal Price { get; set; }
         public int AgeMin { get; set; }
-        public int AgeMax { get; set; } = 120;
+        public int AgeMax { get; set; } = ServiceCatalog.NoAgeLimit;
         public int PrerequisiteTier { get; set; }
         public string? ProviderQualifications { get; set; }
         public bool IsAvailable { get; set; } = true;

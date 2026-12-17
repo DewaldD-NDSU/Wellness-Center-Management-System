@@ -13,9 +13,8 @@
 <div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
 	<nav class="nav flex-column">
 
-		@* Dashboard: the first thing everyone sees *@
+		@* Dashboards: the first thing everyone sees *@
 		<div class="nav-heading">General</div>
-		@Link("", "bi-house-door-fill-nav-menu", "Home", exact: true)
 		<AuthorizeView>
 			<Authorized Context="auth">
 				@{
@@ -27,17 +26,22 @@
 					var showMoney = Can(user, Permissions.ProcessPayments) || Can(user, Permissions.ManageBilling);
 					var showAttendance = Can(user, Permissions.RecordAttendance);
 					var showTrainerSchedule = Can(user, Permissions.ManageAvailability) || user.IsInRole("Manager");
-					var showMembersGroup = Can(user, Permissions.ManageMembers) || Can(user, Permissions.ManageSchedules)
-						|| Can(user, Permissions.ManageEquipment) || Can(user, Permissions.ManageBilling);
-					var showCatalogGroup = Can(user, Permissions.ManagePricing) || Can(user, Permissions.ManagePolicies);
+					var showMembersGroup = Can(user, Permissions.ManageMembers) || Can(user, Permissions.ManagePricing)
+						|| Can(user, Permissions.ManageSchedules) || Can(user, Permissions.ManageServices)
+						|| Can(user, Permissions.ManageEquipment) || Can(user, Permissions.ManagePolicies);
 					var showCommsGroup = Can(user, Permissions.SendAnnouncements) || Can(user, Permissions.ViewReports);
 					var showSystemGroup = Can(user, Permissions.ManageUsers) || Can(user, Permissions.ManageSettings)
 						|| Can(user, Permissions.ViewAuditLog);
 				}
 
+				@if (user.IsInRole("Manager"))
+				{
+					@Link("admin-dashboard", "bi-speedometer2", "Admin Dashboard")
+				}
+				@Link("customer-portal", "bi-person-circle", "Customer Portal")
+
 				@if (isCustomer)
 				{
-					@Link("customer-portal", "bi-person-circle", "Customer Portal")
 					@Link("notifications", "bi-bell", "Notifications")
 					@Link("policies", "bi-file-earmark-check", "Waivers & Policies")
 					@Link("amenities", "bi-clock", "Hours & Amenities")
@@ -56,13 +60,12 @@
 					{
 						@Link("my-membership", "bi-person-vcard", "My Membership")
 					}
+					else
+					{
+						@Link("available-memberships", "bi-card-list", "Membership Plans")
+					}
 					@Link("billing", "bi-receipt", "Billing History")
 					@Link("my-household", "bi-house-heart", "My Household")
-					@Link("available-memberships", "bi-card-list", "Available Memberships")
-					@if (isMember)
-					{
-						@Link("select-membership", "bi-person-check", "Select Membership")
-					}
 
 					<div class="nav-heading">Visiting</div>
 					@if (isMember)
@@ -84,13 +87,9 @@
 							@Link("guest-registration", "bi-ticket-perforated", "Guest Day Pass")
 							@Link("entrance", "bi-box-arrow-in-right", "Entrance Reader")
 						}
-						@if (Can(user, Permissions.ProcessPayments))
-						{
-							@Link("payments", "bi-credit-card", "Process Payments")
-						}
 						@if (showMoney)
 						{
-							@Link("billing-adjustments", "bi-cash-coin", "Refunds & Adjustments")
+							@Link(Can(user, Permissions.ProcessPayments) ? "payments" : "billing-adjustments", "bi-credit-card", "Billing")
 						}
 					}
 
@@ -110,32 +109,17 @@
 				@if (showMembersGroup)
 				{
 					<div class="nav-heading">Operations</div>
-					@if (Can(user, Permissions.ManageMembers))
+					@if (Can(user, Permissions.ManageMembers) || Can(user, Permissions.ManagePricing))
 					{
-						@Link("members", "bi-person-lines-fill", "Members")
-						@Link("membership-requests", "bi-person-check", "Membership Requests")
+						@Link(Can(user, Permissions.ManageMembers) ? "members" : "memberships", "bi-person-lines-fill", "Members & Plans")
 					}
-					@if (Can(user, Permissions.ManageSchedules))
+					@if (Can(user, Permissions.ManageSchedules) || Can(user, Permissions.ManageServices))
 					{
-						@Link("schedule-manager", "bi-calendar-plus", "Schedule Manager")
+						@Link(Can(user, Permissions.ManageSchedules) ? "schedule-manager" : "services", "bi-calendar-plus", "Classes & Services")
 					}
 					@if (Can(user, Permissions.ManageEquipment))
 					{
 						@Link("equipment", "bi-wrench-adjustable", "Equipment")
-					}
-					@if (Can(user, Permissions.ManageBilling))
-					{
-						@Link("billing-manager", "bi-arrow-repeat", "Recurring Billing")
-					}
-				}
-
-				@if (showCatalogGroup)
-				{
-					<div class="nav-heading">Plans & Policies</div>
-					@if (Can(user, Permissions.ManagePricing))
-					{
-						@Link("memberships", "bi-credit-card-2-front", "Membership Plans")
-						@Link("services", "bi-grid", "Services")
 					}
 					@if (Can(user, Permissions.ManagePolicies))
 					{
@@ -153,7 +137,6 @@
 					@if (Can(user, Permissions.SendAnnouncements))
 					{
 						@Link("announcements", "bi-megaphone", "Announcements")
-						@Link("delivery-log", "bi-send-check", "Delivery Log")
 					}
 				}
 
@@ -177,6 +160,7 @@
 			</Authorized>
 
 			<NotAuthorized>
+				@Link("", "bi-house-door-fill-nav-menu", "Home", exact: true)
 				<div class="nav-heading">Visit Us</div>
 				@Link("amenities", "bi-clock", "Hours & Amenities")
 				@Link("available-memberships", "bi-card-list", "Available Memberships")
