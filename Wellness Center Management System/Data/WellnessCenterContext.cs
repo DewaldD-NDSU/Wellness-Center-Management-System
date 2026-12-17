@@ -29,6 +29,8 @@ namespace Wellness_Center_Management_System.Data
         public DbSet<TrainerAvailability> TrainerAvailabilities { get; set; }
 
         public DbSet<GuestDayPass> GuestDayPasses { get; set; }
+        public DbSet<BillingSchedule> BillingSchedules { get; set; }
+        public DbSet<BillingAdjustment> BillingAdjustments { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -45,6 +47,15 @@ namespace Wellness_Center_Management_System.Data
             // Rosters read a session's logs; member history reads a participant's logs.
             modelBuilder.Entity<AttendanceLog>().HasIndex(a => new { a.SessionId, a.ParticipantId });
             modelBuilder.Entity<AttendanceLog>().HasIndex(a => new { a.ParticipantId, a.CheckInTimestamp });
+
+            // Billing history reads a member's charges; the manager pages read unpaid charges, schedules and pending requests.
+            modelBuilder.Entity<BillingRecord>().HasIndex(b => new { b.MemberId, b.Timestamp });
+            modelBuilder.Entity<BillingRecord>().HasIndex(b => b.PaymentStatus);
+            modelBuilder.Entity<BillingRecord>().HasIndex(b => b.ReservationId);
+            modelBuilder.Entity<BillingSchedule>().HasIndex(s => s.MemberId);
+            modelBuilder.Entity<BillingSchedule>().HasIndex(s => new { s.Status, s.NextBillingDate });
+            modelBuilder.Entity<BillingAdjustment>().HasIndex(a => a.TransactionId);
+            modelBuilder.Entity<BillingAdjustment>().HasIndex(a => a.Status);
 
             // Deleting a plan clears it from its members instead of blocking the delete.
             modelBuilder.Entity<Member>()

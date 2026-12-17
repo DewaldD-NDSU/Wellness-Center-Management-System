@@ -1,0 +1,52 @@
+@using Wellness_Center_Management_System.Services.Payments
+
+<div class="border rounded p-3 mb-3" style="max-width: 520px;">
+	<h3 class="h6">Card (card reader entry)</h3>
+	<div class="mb-2">
+		<label class="form-label">Name on card</label>
+		<input class="form-control" autocomplete="off" @bind="Card.Holder" />
+	</div>
+	<div class="mb-2">
+		<label class="form-label">Card number</label>
+		<input class="form-control" inputmode="numeric" autocomplete="off" maxlength="23" @bind="Card.Number" />
+	</div>
+	<div class="row g-2 mb-2">
+		<div class="col-4">
+			<label class="form-label">Month</label>
+			<input class="form-control" type="number" min="1" max="12" @bind="Card.Month" />
+		</div>
+		<div class="col-4">
+			<label class="form-label">Year</label>
+			<input class="form-control" type="number" min="2000" max="2100" @bind="Card.Year" />
+		</div>
+		<div class="col-4">
+			<label class="form-label">Security code</label>
+			<input class="form-control" autocomplete="off" maxlength="4" @bind="Card.Cvc" />
+		</div>
+	</div>
+	<div class="mb-2">
+		<small class="text-muted">Simulated reader, tap to fill a test card:</small><br />
+		<button type="button" class="btn btn-sm btn-outline-success" @onclick='() => Card.Fill("4242 4242 4242 4242")'>Approve</button>
+		<button type="button" class="btn btn-sm btn-outline-danger" @onclick='() => Card.Fill("4000 0000 0000 0002")'>Decline</button>
+		<button type="button" class="btn btn-sm btn-outline-danger" @onclick='() => Card.Fill("4000 0000 0000 9995")'>No funds</button>
+	</div>
+	<button class="btn btn-primary btn-sm" disabled="@Busy" @onclick="Submit">@(Busy ? "Contacting gateway..." : SubmitLabel)</button>
+	<button class="btn btn-link btn-sm" @onclick="Cancel">Cancel</button>
+</div>
+
+@code {
+	[Parameter, EditorRequired]
+	public CardEntry Card { get; set; } = default!;
+
+	[Parameter]
+	public EventCallback Submit { get; set; }
+
+	[Parameter]
+	public EventCallback Cancel { get; set; }
+
+	[Parameter]
+	public bool Busy { get; set; }
+
+	[Parameter]
+	public string SubmitLabel { get; set; } = "Save";
+}

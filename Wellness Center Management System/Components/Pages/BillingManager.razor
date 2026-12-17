@@ -1,0 +1,416 @@
+@page "/billing-manager"
+@attribute [Authorize(Roles = "Staff")]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+@using Wellness_Center_Management_System.Services.Payments
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IPaymentGateway Gateway
+
+<PageTitle>Recurring Billing</PageTitle>
+
+<h1>Recurring Billing</h1>
+
+@if (isLoading)
+{
+	<p>Loading...</p>
+}
+else if (!isManager)
+{
+	<p class="text-danger">Only managers can manage recurring billing.</p>
+}
+else
+{
+	<p>
+		Each schedule follows the agreement a member signed up with (amount and how often). Running billing charges every schedule that is due, once each.
+		<span class="badge bg-warning text-dark">Simulated gateway</span>
+	</p>
+
+	@if (!string.IsNullOrEmpty(message))
+	{
+		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")">@message</div>
+	}
+
+	<div class="dashboard-cards mb-3">
+		<div class="dashboard-card">
+			<p>Active schedules</p>
+			<h2>@schedules.Count(s => s.Schedule.Status == BillingScheduleStatus.Active)</h2>
+			<span>@schedules.Count(s => s.Schedule.Status == BillingScheduleStatus.PastDue) past due, @schedules.Count(s => s.Schedule.Status == BillingScheduleStatus.Paused) paused</span>
+		</div>
+		<div class="dashboard-card">
+			<p>Due to bill</p>
+			<h2>@schedules.Count(s => s.IsDue)</h2>
+			<span>@schedules.Where(s => s.IsDue).Sum(s => s.Schedule.Amount).ToString("C") scheduled</span>
+		</div>
+		<div class="dashboard-card">
+			<p>Outstanding</p>
+			<h2>@balances.Sum(b => b.TotalDue).ToString("C")</h2>
+			<span>Across @balances.Count member(s)</span>
+		</div>
+		<div class="dashboard-card">
+			<p>Failed alerts</p>
+			<h2>@alerts.Count</h2>
+			<span>Not yet acknowledged</span>
+		</div>
+	</div>
+
+	<button class="btn btn-primary mb-3" disabled="@isBusy" @onclick="() => RunAsync(null)">
+		@(isBusy ? "Running..." : $"Run billing now ({schedules.Count(s => s.IsDue)} due)")
+	</button>
+
+	<h2 class="h4">Billing schedules</h2>
+	@if (schedules.Count == 0)
+	{
+		<p>No schedules yet. Enroll a member below.</p>
+	}
+	else
+	{
+		<table class="table">
+			<thead>
+				<tr>
+					<th>Member</th>
+					<th>Agreement</th>
+					<th>Card</th>
+					<th>Next billing</th>
+					<th>Status</th>
+					<th>Last result</th>
+					<th></th>
+				</tr>
+			</thead>
+			<tbody>
+				@foreach (var row in schedules)
+				{
+					var s = row.Schedule;
+					<tr>
+						<td>@row.MemberName</td>
+						<td>
+							@s.Amount.ToString("C") @s.Frequency.ToString().ToLowerInvariant()
+							@if (row.DiffersFromPlan && s.Status != BillingScheduleStatus.Cancelled)
+							{
+								<br /><small class="text-warning">Plan is now @row.PlanPrice.ToString("C") @row.PlanFrequency.ToString().ToLowerInvariant()</small>
+							}
+						</td>
+						<td>@s.CardBrand •••• @s.CardLast4</td>
+						<td>
+							@s.NextBillingDate.ToString("MMM d, yyyy")
+							@if (row.IsDue)
+							{
+								<span class="badge bg-warning text-dark">Due</span>
+							}
+						</td>
+						<td>
+							<span class="badge @StatusBadge(s.Status)">@s.Status</span>
+							@if (s.ConsecutiveFailures > 0)
+							{
+								<br /><small class="text-danger">@s.ConsecutiveFailures failed attempt@(s.ConsecutiveFailures == 1 ? "" : "s")</small>
+							}
+							@if (row.OutstandingDue > 0)
+							{
+								<br /><small>Owes @row.OutstandingDue.ToString("C")</small>
+							}
+						</td>
+						<td>
+							<small>@(s.LastResult ?? "—")</small>
+							@if (s.LastBilledAt is not null)
+							{
+								<br /><small class="text-muted">@BillingService.ToLocal(s.LastBilledAt.Value).ToString("MMM d, h:mm tt")</small>
+							}
+						</td>
+						<td class="text-nowrap">
+							@if (s.Status != BillingScheduleStatus.Cancelled)
+							{
+								@if (row.IsDue)
+								{
+									<button class="btn btn-sm btn-outline-primary" disabled="@isBusy" @onclick="() => RunAsync(s.ScheduleId)">Charge now</button>
+								}
+
+								@if (s.Status == BillingScheduleStatus.Paused)
+								{
+									<button class="btn btn-sm btn-outline-success" @onclick="() => SetStatus(s.ScheduleId, BillingScheduleStatus.Active)">Resume</button>
+								}
+								else
+								{
+									<button class="btn btn-sm btn-outline-secondary" @onclick="() => SetStatus(s.ScheduleId, BillingScheduleStatus.Paused)">Pause</button>
+								}
+
+								@if (row.DiffersFromPlan)
+								{
+									<button class="btn btn-sm btn-outline-secondary" @onclick="() => Sync(s.ScheduleId)">Match plan</button>
+								}
+
+								<button class="btn btn-sm btn-outline-secondary" @onclick="() => StartCard(s.ScheduleId)">New card</button>
+								<button class="btn btn-sm btn-outline-danger" @onclick="() => SetStatus(s.ScheduleId, BillingScheduleStatus.Cancelled)">Cancel</button>
+							}
+						</td>
+					</tr>
+
+					@if (cardFor == s.ScheduleId)
+					{
+						<tr>
+							<td colspan="7">
+								<CardForm Card="card" Submit="SaveCardAsync" Cancel="() => cardFor = null" Busy="isBusy" SubmitLabel="Save new card" />
+							</td>
+						</tr>
+					}
+				}
+			</tbody>
+		</table>
+	}
+
+	<h2 class="h4">Enroll a member</h2>
+	@if (enrollable.Count == 0)
+	{
+		<p>Every member with a plan already has a schedule.</p>
+	}
+	else if (enrolling)
+	{
+		<p>
+			Enrolling <strong>@enrollable.FirstOrDefault(m => m.UserId == enrollMemberId)?.Name</strong>
+			at the price and frequency of their current plan.
+		</p>
+		<CardForm Card="card" Submit="EnrollAsync" Cancel="() => enrolling = false" Busy="isBusy" SubmitLabel="Start recurring billing" />
+	}
+	else
+	{
+		<div class="input-group mb-3" style="max-width: 520px;">
+			<select class="form-select" @bind="enrollMemberId">
+				<option value="0">Choose a member...</option>
+				@foreach (var member in enrollable)
+				{
+					<option value="@member.UserId">@member.Name (@member.MembershipPlan?.PlanName, @member.MembershipPlan?.Price.ToString("C"))</option>
+				}
+			</select>
+			<button class="btn btn-outline-primary" disabled="@(enrollMemberId == 0)" @onclick="StartEnroll">Continue</button>
+		</div>
+	}
+
+	<h2 class="h4">Outstanding balances</h2>
+	@if (balances.Count == 0)
+	{
+		<p>No member owes anything.</p>
+	}
+	else
+	{
+		<table class="table">
+			<thead>
+				<tr><th>Member</th><th>Unpaid charges</th><th>Failed</th><th>Oldest</th><th>Total due</th></tr>
+			</thead>
+			<tbody>
+				@foreach (var balance in balances)
+				{
+					<tr>
+						<td>@balance.MemberName</td>
+						<td>@balance.Charges</td>
+						<td>@(balance.Failed > 0 ? balance.Failed.ToString() : "—")</td>
+						<td>@BillingService.ToLocal(balance.Oldest).ToString("MMM d, yyyy")</td>
+						<td>@balance.TotalDue.ToString("C")</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	}
+
+	<h2 class="h4">Failed payments</h2>
+	@if (alerts.Count == 0)
+	{
+		<p>No unacknowledged failed payments.</p>
+	}
+	else
+	{
+		<table class="table">
+			<thead>
+				<tr><th>Member</th><th>Charge</th><th>Amount</th><th>Reason</th><th>When</th><th></th></tr>
+			</thead>
+			<tbody>
+				@foreach (var alert in alerts)
+				{
+					<tr>
+						<td>@alert.MemberName</td>
+						<td>@(alert.Record.Description ?? "Membership charge")</td>
+						<td>@alert.Record.AmountDue.ToString("C")</td>
+						<td>@(alert.Record.FailureReason ?? "Payment failed")</td>
+						<td>@BillingService.ToLocal(alert.Record.Timestamp).ToString("MMM d, h:mm tt")</td>
+						<td><button class="btn btn-sm btn-outline-secondary" @onclick="() => Acknowledge(alert.Record.TransactionId)">Acknowledge</button></td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	}
+}
+
+@code {
+	private bool isLoading = true;
+	private bool isManager;
+	private bool isBusy;
+	private int userId;
+	private string? message;
+	private bool messageIsError;
+
+	private List<ScheduleRow> schedules = new();
+	private List<Member> enrollable = new();
+	private List<OutstandingBalance> balances = new();
+	private List<FailedAlert> alerts = new();
+
+	private readonly CardEntry card = new();
+	private int? cardFor;
+	private bool enrolling;
+	private int enrollMemberId;
+
+	private static string StatusBadge(BillingScheduleStatus status) => status switch
+	{
+		BillingScheduleStatus.Active => "bg-success",
+		BillingScheduleStatus.PastDue => "bg-danger",
+		BillingScheduleStatus.Paused => "bg-secondary",
+		_ => "bg-dark"
+	};
+
+	protected override async Task OnInitializedAsync()
+	{
+		var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		if (int.TryParse(authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out userId))
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			isManager = await BillingAccess.IsManagerAsync(db, userId);
+		}
+
+		if (isManager)
+		{
+			await LoadAsync();
+		}
+
+		isLoading = false;
+	}
+
+	private async Task LoadAsync()
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		schedules = await RecurringBillingService.GetSchedulesAsync(db);
+		enrollable = await RecurringBillingService.GetEnrollableMembersAsync(db);
+		balances = await BillingService.GetOutstandingAsync(db);
+		alerts = await BillingService.GetFailedAlertsAsync(db);
+	}
+
+	private void Report(ScheduleResult result)
+	{
+		message = result.Message;
+		messageIsError = result.Outcome != ScheduleOutcome.Done;
+	}
+
+	private async Task RunAsync(int? scheduleId)
+	{
+		if (isBusy)
+		{
+			return;
+		}
+
+		isBusy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var (result, summary) = await RecurringBillingService.RunDueAsync(db, Gateway, userId, scheduleId);
+			Report(result);
+			messageIsError = result.Outcome != ScheduleOutcome.Done || summary.Failed > 0;
+			await LoadAsync();
+		}
+		catch (Exception)
+		{
+			message = "The billing run hit an error. Check the schedules for their latest results.";
+			messageIsError = true;
+		}
+		finally
+		{
+			isBusy = false;
+		}
+	}
+
+	private async Task SetStatus(int scheduleId, BillingScheduleStatus status)
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		Report(await RecurringBillingService.SetStatusAsync(db, userId, scheduleId, status));
+		await LoadAsync();
+	}
+
+	private async Task Sync(int scheduleId)
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		Report(await RecurringBillingService.SyncToPlanAsync(db, userId, scheduleId));
+		await LoadAsync();
+	}
+
+	private void StartCard(int scheduleId)
+	{
+		card.Reset();
+		cardFor = scheduleId;
+	}
+
+	private async Task SaveCardAsync()
+	{
+		if (cardFor is not int scheduleId || isBusy)
+		{
+			return;
+		}
+
+		isBusy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var result = await RecurringBillingService.UpdatePaymentMethodAsync(db, Gateway, userId, scheduleId, card.ToDetails());
+			Report(result);
+			if (result.Outcome == ScheduleOutcome.Done)
+			{
+				cardFor = null;
+				await LoadAsync();
+			}
+		}
+		finally
+		{
+			card.Clear();
+			isBusy = false;
+		}
+	}
+
+	private void StartEnroll()
+	{
+		card.Reset(enrollable.FirstOrDefault(m => m.UserId == enrollMemberId)?.Name);
+		enrolling = true;
+	}
+
+	private async Task EnrollAsync()
+	{
+		if (isBusy)
+		{
+			return;
+		}
+
+		isBusy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var result = await RecurringBillingService.EnrollAsync(db, Gateway, userId, enrollMemberId, card.ToDetails());
+			Report(result);
+			if (result.Outcome == ScheduleOutcome.Done)
+			{
+				enrolling = false;
+				enrollMemberId = 0;
+				await LoadAsync();
+			}
+		}
+		finally
+		{
+			card.Clear();
+			isBusy = false;
+		}
+	}
+
+	private async Task Acknowledge(int transactionId)
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		await BillingService.AcknowledgeAlertAsync(db, userId, transactionId);
+		await LoadAsync();
+	}
+}

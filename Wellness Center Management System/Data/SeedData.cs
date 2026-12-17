@@ -828,6 +828,160 @@ namespace Wellness_Center_Management_System.Data
             EnsureYouthConsentsAndRegistrations(context);
             EnsureTrainers(context);
             EnsureAttendanceHistory(context);
+            EnsureBilling(context);
+        }
+
+        // Development data for the payment pages: readable descriptions, in-app receipt links and card details on the
+        // original sample charges, plus recurring schedules in each state and a few refund/adjustment requests.
+        // Each part is guarded so it only ever runs once.
+        private static void EnsureBilling(WellnessCenterContext context)
+        {
+            var now = DateTime.UtcNow;
+            var plans = context.MembershipPlans.AsNoTracking().ToDictionary(p => p.PlanId);
+            var members = context.Members.AsNoTracking().ToDictionary(m => m.UserId);
+
+            var legacy = context.BillingRecords.Where(b => b.Description == null).ToList();
+            foreach (var record in legacy)
+            {
+                var plan = members.TryGetValue(record.MemberId, out var member) && member.MembershipPlanId is int planId
+                    ? plans.GetValueOrDefault(planId)
+                    : null;
+                record.ChargeType = BillingChargeType.Membership;
+                record.Description = plan is null ? "Membership payment" : $"{plan.PlanName} membership ({plan.BillingFrequency})";
+
+                if (record.PaymentStatus is BillingPaymentStatus.Paid or BillingPaymentStatus.Refunded)
+                {
+                    record.ReceiptUrl = $"/receipts/{record.TransactionId}";
+                    record.CardBrand = "Visa";
+                    record.CardLast4 = "4242";
+                }
+
+                if (record.PaymentStatus == BillingPaymentStatus.Refunded)
+                {
+                    record.RefundedAmount = record.Amount;
+                }
+
+                if (record.PaymentStatus == BillingPaymentStatus.Failed)
+                {
+                    record.CardBrand = "Visa";
+                    record.CardLast4 = "0002";
+                    record.FailureReason = "The card was declined by the issuing bank.";
+                }
+            }
+
+            context.SaveChanges();
+
+            if (!context.BillingSchedules.Any())
+            {
+                var byEmail = context.Members.AsNoTracking()
+                    .Where(m => m.MembershipPlanId != null)
+                    .ToDictionary(m => m.Email);
+                var today = DateTime.Today;
+
+                void AddSchedule(string email, BillingScheduleStatus status, int dueInDays, string brand, string last4,
+                    string outcome, int failures, string? lastResult)
+                {
+                    if (!byEmail.TryGetValue(email, out var member) || plans.GetValueOrDefault(member.MembershipPlanId!.Value) is not { } plan)
+                    {
+                        return;
+                    }
+
+                    context.BillingSchedules.Add(new BillingSchedule
+                    {
+                        MemberId = member.UserId,
+                        PlanId = plan.PlanId,
+                        Frequency = plan.BillingFrequency,
+                        Amount = plan.Price,
+                        StartDate = today.AddMonths(-3),
+                        NextBillingDate = today.AddDays(dueInDays),
+                        Status = status,
+                        ConsecutiveFailures = failures,
+                        LastBilledAt = lastResult is null ? null : now.AddDays(dueInDays - 30),
+                        LastResult = lastResult,
+                        PaymentToken = $"tok_{brand.ToLowerInvariant()}_{last4}_{outcome}",
+                        CardBrand = brand,
+                        CardLast4 = last4,
+                        CreatedAt = now.AddMonths(-3)
+                    });
+                }
+
+                AddSchedule("avery.johnson@example.com", BillingScheduleStatus.Active, 12, "Visa", "4242", "ok", 0, "Paid");
+                AddSchedule("blake.smith@example.com", BillingScheduleStatus.Active, 0, "Visa", "4242", "ok", 0, "Paid");
+                AddSchedule("emerson.davis@example.com", BillingScheduleStatus.Active, -2, "Mastercard", "4444", "ok", 0, "Paid");
+                AddSchedule("indigo.martin@example.com", BillingScheduleStatus.Active, 5, "Mastercard", "4444", "ok", 0, "Paid");
+                AddSchedule("dakota.miller@example.com", BillingScheduleStatus.PastDue, -3, "Visa", "0002", "declined", 2,
+                    "Failed: The card was declined by the issuing bank.");
+                AddSchedule("harper.moore@example.com", BillingScheduleStatus.Paused, -10, "Visa", "9995", "funds", 3,
+                    "Failed: The card has insufficient funds.");
+                context.SaveChanges();
+            }
+
+            if (!context.BillingAdjustments.Any())
+            {
+                var frontDesk = context.Staff.AsNoTracking().FirstOrDefault(s => s.Role.Contains("Front Desk"));
+                var admin = context.Staff.AsNoTracking().FirstOrDefault(s => s.Role == "Administrator");
+                var paid = context.BillingRecords.AsNoTracking()
+                    .Where(b => b.PaymentStatus == BillingPaymentStatus.Paid).OrderBy(b => b.TransactionId).ToList();
+                var unpaid = context.BillingRecords.AsNoTracking()
+                    .Where(b => b.PaymentStatus == BillingPaymentStatus.Pending).OrderBy(b => b.TransactionId).ToList();
+                var refunded = context.BillingRecords.AsNoTracking()
+                    .Where(b => b.PaymentStatus == BillingPaymentStatus.Refunded).OrderBy(b => b.TransactionId).ToList();
+
+                if (frontDesk is not null && admin is not null && paid.Count >= 4 && unpaid.Count >= 1 && refunded.Count >= 1)
+                {
+                    BillingAdjustment Request(BillingRecord charge, AdjustmentType type, decimal amount, string reason,
+                        int requesterId, string requesterName, string requesterRole, int hoursAgo) => new()
+                    {
+                        TransactionId = charge.TransactionId,
+                        MemberId = charge.MemberId,
+                        Type = type,
+                        Amount = amount,
+                        Reason = reason,
+                        RequestedById = requesterId,
+                        RequestedByName = requesterName,
+                        RequestedByRole = requesterRole,
+                        RequestedAt = now.AddHours(-hoursAgo)
+                    };
+
+                    var memberRequester = members.GetValueOrDefault(paid[1].MemberId);
+
+                    var approved = Request(refunded[0], AdjustmentType.Refund, refunded[0].Amount,
+                        "Member cancelled within the first week of the billing period.",
+                        frontDesk.UserId, frontDesk.Name, frontDesk.Role, 96);
+                    approved.Status = AdjustmentStatus.Approved;
+                    approved.DecidedById = admin.UserId;
+                    approved.DecidedByName = admin.Name;
+                    approved.DecidedAt = now.AddHours(-90);
+                    approved.DecisionNote = "Approved, within the refund policy.";
+                    approved.GatewayReference = "re_seed00000000001";
+
+                    var rejected = Request(paid[2], AdjustmentType.Refund, 15.00m,
+                        "Member said they hadn't used the facility this month.",
+                        frontDesk.UserId, frontDesk.Name, frontDesk.Role, 72);
+                    rejected.Status = AdjustmentStatus.Rejected;
+                    rejected.DecidedById = admin.UserId;
+                    rejected.DecidedByName = admin.Name;
+                    rejected.DecidedAt = now.AddHours(-70);
+                    rejected.DecisionNote = "Unused membership time isn't refundable.";
+
+                    context.BillingAdjustments.AddRange(
+                        approved,
+                        rejected,
+                        Request(paid[0], AdjustmentType.Refund, 10.00m, "Charged twice for the same week at the front desk.",
+                            frontDesk.UserId, frontDesk.Name, frontDesk.Role, 5),
+                        Request(unpaid[0], AdjustmentType.Credit, 5.00m, "Goodwill credit after the pool was closed for repairs.",
+                            frontDesk.UserId, frontDesk.Name, frontDesk.Role, 3));
+
+                    if (memberRequester is not null)
+                    {
+                        context.BillingAdjustments.Add(Request(paid[1], AdjustmentType.Refund, paid[1].Amount,
+                            "I was billed after I asked to cancel my membership.",
+                            memberRequester.UserId, memberRequester.Name, "Member", 2));
+                    }
+
+                    context.SaveChanges();
+                }
+            }
         }
 
         // Development data for the attendance pages: recent past sessions (some entries left unrecorded, a few walk-ins)

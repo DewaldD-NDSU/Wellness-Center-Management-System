@@ -1,0 +1,297 @@
+@page "/billing"
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+@using Wellness_Center_Management_System.Services.Payments
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IPaymentGateway Gateway
+
+<PageTitle>Billing History</PageTitle>
+
+<h1>Billing History</h1>
+<p>
+	Your membership charges and program payments. Only you (and the front desk) can see these records.
+	Card numbers are never stored; only the card type and last four digits are shown.
+</p>
+
+@if (isLoading)
+{
+	<p>Loading your billing history...</p>
+}
+else if (!string.IsNullOrEmpty(errorMessage))
+{
+	<p class="text-danger">@errorMessage</p>
+}
+else
+{
+	@if (!string.IsNullOrEmpty(message))
+	{
+		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")">@message</div>
+	}
+
+	<div class="dashboard-cards mb-3">
+		<div class="dashboard-card">
+			<p>Total paid</p>
+			<h2>@totalPaid.ToString("C")</h2>
+			<span>Net of refunds</span>
+		</div>
+		<div class="dashboard-card">
+			<p>Balance due</p>
+			<h2>@balanceDue.ToString("C")</h2>
+			<span>@(balanceDue > 0 ? "Please see the front desk to pay" : "You're all paid up")</span>
+		</div>
+		<div class="dashboard-card">
+			<p>Charges</p>
+			<h2>@records.Count</h2>
+			<span>On your account</span>
+		</div>
+	</div>
+
+	@if (records.Count == 0)
+	{
+		<p>There are no charges on your account yet.</p>
+	}
+	else
+	{
+		<table class="table">
+			<thead>
+				<tr>
+					<th>Date</th>
+					<th>Description</th>
+					<th>Amount</th>
+					<th>Status</th>
+					<th>Payment</th>
+					<th>Receipt</th>
+					<th></th>
+				</tr>
+			</thead>
+			<tbody>
+				@foreach (var record in records)
+				{
+					<tr>
+						<td>@BillingService.ToLocal(record.Timestamp).ToString("MMM d, yyyy h:mm tt")</td>
+						<td>
+							@(record.Description ?? "Membership charge")
+							@if (record.FailureReason is not null && record.PaymentStatus == BillingPaymentStatus.Failed)
+							{
+								<br /><small class="text-danger">@record.FailureReason</small>
+							}
+						</td>
+						<td>
+							@record.NetAmount.ToString("C")
+							@if (record.AdjustedAmount != 0)
+							{
+								<br /><small class="text-muted">was @record.Amount.ToString("C"), adjusted @record.AdjustedAmount.ToString("+$0.00;-$0.00")</small>
+							}
+							@if (record.RefundedAmount > 0)
+							{
+								<br /><small class="text-muted">@record.RefundedAmount.ToString("C") refunded</small>
+							}
+						</td>
+						<td><span class="badge @BadgeClass(record.PaymentStatus)">@record.PaymentStatus</span></td>
+						<td>@(record.CardLast4 is null ? "—" : $"{record.CardBrand} •••• {record.CardLast4}")</td>
+						<td>
+							@if (BillingService.HasReceipt(record))
+							{
+								<a href="/receipts/@record.TransactionId">View receipt</a>
+							}
+							else
+							{
+								<span class="text-muted">None</span>
+							}
+						</td>
+						<td>
+							@if (CanRequestRefund(record))
+							{
+								<button class="btn btn-sm btn-outline-secondary" @onclick="() => StartRefund(record)">Request refund</button>
+							}
+							else if (pendingTransactions.Contains(record.TransactionId))
+							{
+								<span class="badge bg-info text-dark">Refund requested</span>
+							}
+						</td>
+					</tr>
+
+					@if (refundFor == record.TransactionId)
+					{
+						<tr>
+							<td colspan="7">
+								<div class="border rounded p-3">
+									<h5>Request a refund for @(record.Description ?? "this charge")</h5>
+									<p class="mb-2">Up to @record.RefundableAmount.ToString("C") can be refunded. A manager reviews every request.</p>
+									<div class="mb-2" style="max-width: 200px;">
+										<label class="form-label" for="refundAmount">Amount</label>
+										<input id="refundAmount" class="form-control" type="number" step="0.01" min="0.01" @bind="refundAmount" />
+									</div>
+									<div class="mb-2" style="max-width: 500px;">
+										<label class="form-label" for="refundReason">Reason</label>
+										<textarea id="refundReason" class="form-control" rows="2" maxlength="500" @bind="refundReason"></textarea>
+									</div>
+									<button class="btn btn-primary btn-sm" disabled="@isBusy" @onclick="SubmitRefund">Send request</button>
+									<button class="btn btn-link btn-sm" @onclick="CancelRefund">Cancel</button>
+								</div>
+							</td>
+						</tr>
+					}
+				}
+			</tbody>
+		</table>
+	}
+
+	@if (adjustments.Count > 0)
+	{
+		<h2 class="h4">Refunds and adjustments</h2>
+		<table class="table">
+			<thead>
+				<tr>
+					<th>Requested</th>
+					<th>Type</th>
+					<th>Amount</th>
+					<th>Status</th>
+					<th>Note</th>
+				</tr>
+			</thead>
+			<tbody>
+				@foreach (var adjustment in adjustments)
+				{
+					<tr>
+						<td>@BillingService.ToLocal(adjustment.RequestedAt).ToString("MMM d, yyyy")</td>
+						<td>@BillingAdjustmentService.Describe(adjustment.Type)</td>
+						<td>@adjustment.Amount.ToString("C")</td>
+						<td><span class="badge @AdjustmentBadge(adjustment.Status)">@adjustment.Status</span></td>
+						<td>@(adjustment.Status == AdjustmentStatus.Rejected ? adjustment.DecisionNote : adjustment.Reason)</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	}
+}
+
+@code {
+	private List<BillingRecord> records = new();
+	private List<BillingAdjustment> adjustments = new();
+	private HashSet<int> pendingTransactions = new();
+	private decimal totalPaid;
+	private decimal balanceDue;
+	private bool isLoading = true;
+	private bool isBusy;
+	private string? errorMessage;
+	private string? message;
+	private bool messageIsError;
+	private int userId;
+
+	private int? refundFor;
+	private decimal refundAmount;
+	private string refundReason = string.Empty;
+
+	private static string BadgeClass(BillingPaymentStatus status) => status switch
+	{
+		BillingPaymentStatus.Paid => "bg-success",
+		BillingPaymentStatus.Pending => "bg-warning text-dark",
+		BillingPaymentStatus.Failed => "bg-danger",
+		BillingPaymentStatus.Refunded => "bg-secondary",
+		_ => "bg-info text-dark"
+	};
+
+	private static string AdjustmentBadge(AdjustmentStatus status) => status switch
+	{
+		AdjustmentStatus.Approved => "bg-success",
+		AdjustmentStatus.Rejected => "bg-danger",
+		_ => "bg-warning text-dark"
+	};
+
+	private bool CanRequestRefund(BillingRecord record) =>
+		record.RefundableAmount > 0 && !pendingTransactions.Contains(record.TransactionId);
+
+	protected override async Task OnInitializedAsync()
+	{
+		var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		if (!int.TryParse(authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out userId))
+		{
+			errorMessage = "Unable to identify your account.";
+			isLoading = false;
+			return;
+		}
+
+		await LoadAsync();
+	}
+
+	private async Task LoadAsync()
+	{
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var owner = await BillingAccess.ResolveOwnerAsync(db, userId);
+			if (owner is null)
+			{
+				errorMessage = "No billing account is linked to your login.";
+				return;
+			}
+
+			records = await BillingService.GetHistoryAsync(db, owner.Value);
+			adjustments = await BillingService.GetAdjustmentsForMemberAsync(db, owner.Value);
+			pendingTransactions = adjustments
+				.Where(a => a.Status == AdjustmentStatus.Pending)
+				.Select(a => a.TransactionId)
+				.ToHashSet();
+			totalPaid = records.Where(r => r.PaymentStatus == BillingPaymentStatus.Paid).Sum(r => r.NetAmount - r.RefundedAmount);
+			balanceDue = records.Sum(r => r.AmountDue);
+		}
+		catch (Exception)
+		{
+			errorMessage = "We couldn't load your billing history. Please try again.";
+		}
+		finally
+		{
+			isLoading = false;
+		}
+	}
+
+	private void StartRefund(BillingRecord record)
+	{
+		refundFor = record.TransactionId;
+		refundAmount = record.RefundableAmount;
+		refundReason = string.Empty;
+		message = null;
+	}
+
+	private void CancelRefund() => refundFor = null;
+
+	private async Task SubmitRefund()
+	{
+		if (refundFor is not int transactionId || isBusy)
+		{
+			return;
+		}
+
+		isBusy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var result = await BillingAdjustmentService.RequestAsync(
+				db, Gateway, userId, transactionId, AdjustmentType.Refund, refundAmount, refundReason);
+
+			message = result.Message;
+			messageIsError = result.Outcome is not (AdjustmentOutcome.Submitted or AdjustmentOutcome.Applied);
+			if (!messageIsError)
+			{
+				refundFor = null;
+				await LoadAsync();
+			}
+		}
+		catch (Exception)
+		{
+			message = "Your request couldn't be sent. Please try again.";
+			messageIsError = true;
+		}
+		finally
+		{
+			isBusy = false;
+		}
+	}
+}

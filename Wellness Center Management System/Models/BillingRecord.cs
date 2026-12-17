@@ -35,6 +35,63 @@ namespace Wellness_Center_Management_System.Models
         [StringLength(2048)]
         public string? ReceiptUrl { get; set; }
 
+        public BillingChargeType ChargeType { get; set; } = BillingChargeType.Membership;
+
+        [StringLength(200)]
+        public string? Description { get; set; }
+
+        // Set for a program fee, so the same registration is never charged twice.
+        public int? ReservationId { get; set; }
+
+        // Set when this charge was produced by a recurring billing schedule.
+        public int? BillingScheduleId { get; set; }
+
+        // The staff member who took the payment at the desk; null for payments taken by the system or a member.
+        public int? RecordedByStaffId { get; set; }
+
+        // Only the card brand and last four digits are ever kept. The full number, expiry and security code are never stored.
+        [StringLength(20)]
+        public string? CardBrand { get; set; }
+
+        [StringLength(4)]
+        public string? CardLast4 { get; set; }
+
+        [StringLength(200)]
+        public string? FailureReason { get; set; }
+
+        // Approved refunds so far. A full refund also moves the status to Refunded.
+        [Column(TypeName = "decimal(18, 2)")]
+        public decimal RefundedAmount { get; set; }
+
+        // Approved credits (negative) and fees (positive) applied to an unpaid charge.
+        [Column(TypeName = "decimal(18, 2)")]
+        public decimal AdjustedAmount { get; set; }
+
+        // A failed payment raises an alert until a staff member acknowledges it.
+        public DateTime? AlertAcknowledgedAt { get; set; }
+
+        public int? AlertAcknowledgedByStaffId { get; set; }
+
+        // Guards against two people changing the same charge (for example two refunds) at the same time.
+        [Timestamp]
+        public byte[]? RowVersion { get; set; }
+
+        // The charge after approved credits and fees.
+        [NotMapped]
+        public decimal NetAmount => Amount + AdjustedAmount;
+
+        [NotMapped]
+        public bool IsOutstanding => PaymentStatus is BillingPaymentStatus.Pending or BillingPaymentStatus.Failed;
+
+        // What is still owed on an unpaid charge.
+        [NotMapped]
+        public decimal AmountDue => IsOutstanding ? Math.Max(0m, NetAmount) : 0m;
+
+        // What can still be refunded on a paid charge.
+        [NotMapped]
+        public decimal RefundableAmount =>
+            PaymentStatus == BillingPaymentStatus.Paid ? Math.Max(0m, NetAmount - RefundedAmount) : 0m;
+
         public void ApplyAdjustment(decimal amount) => Amount += amount;
 
         public void RefundTransaction()
@@ -58,6 +115,14 @@ namespace Wellness_Center_Management_System.Models
         Pending,
         Paid,
         Failed,
-        Refunded
+        Refunded,
+        // Appended last so stored values don't change: an unpaid charge cleared in full by an approved credit.
+        Waived
+    }
+
+    public enum BillingChargeType
+    {
+        Membership,
+        Program
     }
 }

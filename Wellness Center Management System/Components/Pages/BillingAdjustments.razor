@@ -1,0 +1,245 @@
+@page "/billing-adjustments"
+@attribute [Authorize(Roles = "Staff")]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+@using Wellness_Center_Management_System.Services.Payments
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IPaymentGateway Gateway
+
+<PageTitle>Refunds &amp; Adjustments</PageTitle>
+
+<h1>Refunds &amp; Adjustments</h1>
+
+@if (isLoading)
+{
+	<p>Loading...</p>
+}
+else if (!isManager)
+{
+	<p class="text-danger">Only managers can approve refunds and adjustments.</p>
+}
+else
+{
+	<p>
+		Front-desk staff and members raise requests; only a manager can approve or reject them, and never their own.
+		Every request and decision is kept below as a permanent audit log.
+	</p>
+
+	@if (!string.IsNullOrEmpty(message))
+	{
+		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")">@message</div>
+	}
+
+	<h2 class="h4">Waiting for approval (@pending.Count)</h2>
+	@if (pending.Count == 0)
+	{
+		<p>Nothing is waiting for approval.</p>
+	}
+	else
+	{
+		<table class="table">
+			<thead>
+				<tr>
+					<th>Requested</th>
+					<th>Member</th>
+					<th>Charge</th>
+					<th>Request</th>
+					<th>Reason</th>
+					<th>Raised by</th>
+					<th></th>
+				</tr>
+			</thead>
+			<tbody>
+				@foreach (var row in pending)
+				{
+					var a = row.Adjustment;
+					<tr>
+						<td>@BillingService.ToLocal(a.RequestedAt).ToString("MMM d, h:mm tt")</td>
+						<td>@row.MemberName</td>
+						<td>
+							#@a.TransactionId @row.ChargeDescription<br />
+							<small class="text-muted">@row.ChargeAmount.ToString("C"), @row.ChargeStatus</small>
+						</td>
+						<td><strong>@BillingAdjustmentService.Describe(a.Type) @a.Amount.ToString("C")</strong></td>
+						<td>@a.Reason</td>
+						<td>@a.RequestedByName <small class="text-muted">(@a.RequestedByRole)</small></td>
+						<td style="min-width: 240px;">
+							@if (a.RequestedById == userId)
+							{
+								<small class="text-muted">You raised this. Another manager must decide it.</small>
+							}
+							else
+							{
+								<input class="form-control form-control-sm mb-1" placeholder="Note (required to reject)"
+									   maxlength="500" value="@NoteFor(a.AdjustmentId)" @onchange="e => SetNote(a.AdjustmentId, e.Value?.ToString())" />
+								<button class="btn btn-sm btn-success" disabled="@isBusy" @onclick="() => Decide(a.AdjustmentId, true)">Approve</button>
+								<button class="btn btn-sm btn-outline-danger" disabled="@isBusy" @onclick="() => Decide(a.AdjustmentId, false)">Reject</button>
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	}
+
+	<h2 class="h4">Audit log</h2>
+	<div class="mb-2" style="max-width: 220px;">
+		<select class="form-select form-select-sm" @bind="filter" @bind:after="LoadAsync">
+			<option value="">All decisions</option>
+			<option value="@AdjustmentStatus.Approved">Approved</option>
+			<option value="@AdjustmentStatus.Rejected">Rejected</option>
+			<option value="@AdjustmentStatus.Pending">Pending</option>
+		</select>
+	</div>
+	@if (log.Count == 0)
+	{
+		<p>No entries.</p>
+	}
+	else
+	{
+		<table class="table table-sm">
+			<thead>
+				<tr>
+					<th>Requested</th>
+					<th>Member</th>
+					<th>Charge</th>
+					<th>Type</th>
+					<th>Amount</th>
+					<th>Reason</th>
+					<th>Raised by</th>
+					<th>Status</th>
+					<th>Decided by</th>
+				</tr>
+			</thead>
+			<tbody>
+				@foreach (var row in log)
+				{
+					var a = row.Adjustment;
+					<tr>
+						<td>@BillingService.ToLocal(a.RequestedAt).ToString("MMM d, yyyy h:mm tt")</td>
+						<td>@row.MemberName</td>
+						<td>#@a.TransactionId</td>
+						<td>@BillingAdjustmentService.Describe(a.Type)</td>
+						<td>@a.Amount.ToString("C")</td>
+						<td>@a.Reason</td>
+						<td>@a.RequestedByName <small class="text-muted">(@a.RequestedByRole)</small></td>
+						<td><span class="badge @StatusBadge(a.Status)">@a.Status</span></td>
+						<td>
+							@if (a.DecidedByName is not null)
+							{
+								@a.DecidedByName
+								@if (a.DecidedAt is not null)
+								{
+									<br /><small class="text-muted">@BillingService.ToLocal(a.DecidedAt.Value).ToString("MMM d, h:mm tt")</small>
+								}
+								@if (!string.IsNullOrEmpty(a.DecisionNote))
+								{
+									<br /><small>@a.DecisionNote</small>
+								}
+								@if (a.GatewayReference is not null)
+								{
+									<br /><small class="text-muted">@a.GatewayReference</small>
+								}
+							}
+							else
+							{
+								<span class="text-muted">—</span>
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	}
+}
+
+@code {
+	private bool isLoading = true;
+	private bool isManager;
+	private bool isBusy;
+	private int userId;
+	private string? message;
+	private bool messageIsError;
+
+	private List<AdjustmentRow> pending = new();
+	private List<AdjustmentRow> log = new();
+	private readonly Dictionary<int, string> notes = new();
+	private string filter = string.Empty;
+
+	private static string StatusBadge(AdjustmentStatus status) => status switch
+	{
+		AdjustmentStatus.Approved => "bg-success",
+		AdjustmentStatus.Rejected => "bg-danger",
+		_ => "bg-warning text-dark"
+	};
+
+	private string NoteFor(int id) => notes.GetValueOrDefault(id, string.Empty);
+
+	private void SetNote(int id, string? value) => notes[id] = value ?? string.Empty;
+
+	protected override async Task OnInitializedAsync()
+	{
+		var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		if (int.TryParse(authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out userId))
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			isManager = await BillingAccess.IsManagerAsync(db, userId);
+		}
+
+		if (isManager)
+		{
+			await LoadAsync();
+		}
+
+		isLoading = false;
+	}
+
+	private async Task LoadAsync()
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		pending = await BillingAdjustmentService.GetLogAsync(db, AdjustmentStatus.Pending);
+		pending.Reverse();
+		AdjustmentStatus? status = Enum.TryParse<AdjustmentStatus>(filter, out var parsed) ? parsed : null;
+		log = await BillingAdjustmentService.GetLogAsync(db, status);
+	}
+
+	private async Task Decide(int adjustmentId, bool approve)
+	{
+		if (isBusy)
+		{
+			return;
+		}
+
+		isBusy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var result = await BillingAdjustmentService.DecideAsync(
+				db, Gateway, userId, adjustmentId, approve, notes.GetValueOrDefault(adjustmentId));
+
+			message = result.Message;
+			messageIsError = result.Outcome is not (AdjustmentOutcome.Applied or AdjustmentOutcome.Rejected);
+			if (!messageIsError)
+			{
+				notes.Remove(adjustmentId);
+			}
+
+			await LoadAsync();
+		}
+		catch (Exception)
+		{
+			message = "The decision couldn't be saved. Reload the page and check its current state.";
+			messageIsError = true;
+		}
+		finally
+		{
+			isBusy = false;
+		}
+	}
+}

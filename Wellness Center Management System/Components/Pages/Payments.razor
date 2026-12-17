@@ -1,0 +1,518 @@
+@page "/payments"
+@attribute [Authorize(Roles = "Staff")]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+@using Wellness_Center_Management_System.Services.Payments
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IPaymentGateway Gateway
+
+<PageTitle>Process Payments</PageTitle>
+
+<h1>Process Payments</h1>
+
+@if (isLoading)
+{
+	<p>Loading...</p>
+}
+else if (!isAllowed)
+{
+	<p class="text-danger">Only front-desk staff and administrators can take payments.</p>
+}
+else
+{
+	<p>
+		Take a membership or program payment for a member. Card details are sent to the payment gateway and are never saved;
+		only the card type and last four digits are kept on the receipt.
+		<span class="badge bg-warning text-dark">Simulated gateway</span> No real card is charged.
+	</p>
+
+	@if (alerts.Count > 0)
+	{
+		<div class="alert alert-danger">
+			<strong>@alerts.Count failed payment@(alerts.Count == 1 ? "" : "s") need attention</strong>
+			<table class="table table-sm mt-2 mb-0">
+				<thead>
+					<tr><th>Member</th><th>Charge</th><th>Amount</th><th>Reason</th><th>When</th><th></th></tr>
+				</thead>
+				<tbody>
+					@foreach (var alert in alerts)
+					{
+						<tr>
+							<td>@alert.MemberName</td>
+							<td>@(alert.Record.Description ?? "Membership charge")</td>
+							<td>@alert.Record.AmountDue.ToString("C")</td>
+							<td>@(alert.Record.FailureReason ?? "Payment failed")</td>
+							<td>@BillingService.ToLocal(alert.Record.Timestamp).ToString("MMM d, h:mm tt")</td>
+							<td class="text-nowrap">
+								<button class="btn btn-sm btn-outline-dark" @onclick="() => OpenMember(alert.Record.MemberId, alert.Record.TransactionId)">Collect</button>
+								<button class="btn btn-sm btn-outline-secondary" @onclick="() => Acknowledge(alert.Record.TransactionId)">Acknowledge</button>
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	}
+
+	@if (!string.IsNullOrEmpty(resultMessage))
+	{
+		<div class="alert @ResultClass" role="alert">
+			@resultMessage
+			@if (lastRecord is not null && lastRecord.PaymentStatus == BillingPaymentStatus.Paid)
+			{
+				<a class="ms-2" href="/receipts/@lastRecord.TransactionId" target="_blank">Open receipt</a>
+			}
+		</div>
+	}
+
+	<div class="mb-3" style="max-width: 420px;">
+		<label class="form-label" for="search">Find a member (name or email)</label>
+		<div class="input-group">
+			<input id="search" class="form-control" @bind="searchTerm" @bind:event="oninput" @onkeydown="SearchKey" />
+			<button class="btn btn-outline-secondary" @onclick="SearchAsync">Search</button>
+		</div>
+	</div>
+
+	@if (searched && matches.Count == 0)
+	{
+		<p>No members matched that search.</p>
+	}
+	else if (matches.Count > 0)
+	{
+		<ul class="list-group mb-3" style="max-width: 420px;">
+			@foreach (var match in matches)
+			{
+				<li class="list-group-item list-group-item-action" style="cursor: pointer;" @onclick="() => OpenMember(match.UserId, null)">
+					@match.Name <small class="text-muted">@match.Email</small>
+				</li>
+			}
+		</ul>
+	}
+
+	@if (payables is not null)
+	{
+		<hr />
+		<h2 class="h4">@payables.Member.Name</h2>
+		<p class="text-muted">
+			@if (payables.Plan is not null)
+			{
+				<span>@payables.Plan.PlanName plan, @payables.Plan.Price.ToString("C") @payables.Plan.BillingFrequency.ToString().ToLowerInvariant().</span>
+			}
+			else
+			{
+				<span>No membership plan.</span>
+			}
+			@payables.MembershipNote
+		</p>
+
+		<h3 class="h5">What is being paid?</h3>
+		<div class="mb-3">
+			@if (payables.Plan is not null && payables.Member.MembershipStatus != MemberMembershipStatus.Inactive)
+			{
+				<div class="form-check">
+					<input class="form-check-input" type="radio" name="item" id="item-membership"
+						   checked="@(selected.Kind == PayKind.Membership)" @onchange="() => Select(new PaySource(PayKind.Membership))" />
+					<label class="form-check-label" for="item-membership">
+						Membership dues: @payables.Plan.PlanName (@payables.Plan.Price.ToString("C"))
+					</label>
+				</div>
+			}
+			@foreach (var charge in payables.Outstanding)
+			{
+				var id = charge.TransactionId;
+				<div class="form-check">
+					<input class="form-check-input" type="radio" name="item" id="item-@id"
+						   checked="@(selected.Kind == PayKind.Outstanding && selected.TransactionId == id)"
+						   @onchange="() => Select(new PaySource(PayKind.Outstanding, null, id))" />
+					<label class="form-check-label" for="item-@id">
+						Outstanding: @(charge.Description ?? "Membership charge") (@charge.AmountDue.ToString("C"))
+						<span class="badge @(charge.PaymentStatus == BillingPaymentStatus.Failed ? "bg-danger" : "bg-warning text-dark")">@charge.PaymentStatus</span>
+					</label>
+				</div>
+			}
+			@foreach (var program in payables.Programs)
+			{
+				var id = program.ReservationId;
+				<div class="form-check">
+					<input class="form-check-input" type="radio" name="item" id="program-@id"
+						   checked="@(selected.Kind == PayKind.Program && selected.ReservationId == id)"
+						   @onchange="() => Select(new PaySource(PayKind.Program, id))" />
+					<label class="form-check-label" for="program-@id">
+						Program: @program.ServiceName on @program.Start.ToString("MMM d") for @program.ParticipantName (@program.Price.ToString("C"))
+					</label>
+				</div>
+			}
+		</div>
+
+		@if (quote is not null)
+		{
+			<p><strong>Amount to charge: @quote.Amount.ToString("C")</strong> <span class="text-muted">@quote.Description</span></p>
+
+			<div class="border rounded p-3 mb-3" style="max-width: 520px;">
+				<h3 class="h6">Card (card reader entry)</h3>
+				<div class="mb-2">
+					<label class="form-label" for="holder">Name on card</label>
+					<input id="holder" class="form-control" autocomplete="off" @bind="holder" />
+				</div>
+				<div class="mb-2">
+					<label class="form-label" for="number">Card number</label>
+					<input id="number" class="form-control" inputmode="numeric" autocomplete="off" maxlength="23" @bind="number" />
+				</div>
+				<div class="row g-2 mb-2">
+					<div class="col-4">
+						<label class="form-label" for="month">Month</label>
+						<input id="month" class="form-control" type="number" min="1" max="12" @bind="expiryMonth" />
+					</div>
+					<div class="col-4">
+						<label class="form-label" for="year">Year</label>
+						<input id="year" class="form-control" type="number" min="2000" max="2100" @bind="expiryYear" />
+					</div>
+					<div class="col-4">
+						<label class="form-label" for="cvc">Security code</label>
+						<input id="cvc" class="form-control" autocomplete="off" maxlength="4" @bind="cvc" />
+					</div>
+				</div>
+				<div class="mb-2">
+					<small class="text-muted">Simulated reader, tap to fill a test card:</small><br />
+					<button type="button" class="btn btn-sm btn-outline-success" @onclick='() => Fill("4242 4242 4242 4242")'>Approve</button>
+					<button type="button" class="btn btn-sm btn-outline-danger" @onclick='() => Fill("4000 0000 0000 0002")'>Decline</button>
+					<button type="button" class="btn btn-sm btn-outline-danger" @onclick='() => Fill("4000 0000 0000 9995")'>No funds</button>
+					<button type="button" class="btn btn-sm btn-outline-danger" @onclick='() => Fill("4000 0000 0000 0119")'>Gateway error</button>
+				</div>
+				<button class="btn btn-primary" disabled="@isBusy" @onclick="PayAsync">
+					@(isBusy ? "Contacting gateway..." : $"Charge {quote.Amount:C}")
+				</button>
+			</div>
+		}
+
+		<h3 class="h5">Recent transactions</h3>
+		@if (history.Count == 0)
+		{
+			<p>No transactions yet.</p>
+		}
+		else
+		{
+			<table class="table">
+				<thead>
+					<tr><th>Date</th><th>Description</th><th>Amount</th><th>Status</th><th>Receipt</th><th></th></tr>
+				</thead>
+				<tbody>
+					@foreach (var record in history)
+					{
+						<tr>
+							<td>@BillingService.ToLocal(record.Timestamp).ToString("MMM d, yyyy h:mm tt")</td>
+							<td>@(record.Description ?? "Membership charge")</td>
+							<td>
+								@record.NetAmount.ToString("C")
+								@if (record.RefundedAmount > 0)
+								{
+									<br /><small class="text-muted">@record.RefundedAmount.ToString("C") refunded</small>
+								}
+							</td>
+							<td><span class="badge @BadgeClass(record.PaymentStatus)">@record.PaymentStatus</span></td>
+							<td>
+								@if (BillingService.HasReceipt(record))
+								{
+									<a href="/receipts/@record.TransactionId" target="_blank">View</a>
+								}
+							</td>
+							<td>
+								@if (pendingTransactions.Contains(record.TransactionId))
+								{
+									<span class="badge bg-info text-dark">Request pending</span>
+								}
+								else if (record.RefundableAmount > 0 || record.IsOutstanding)
+								{
+									<button class="btn btn-sm btn-outline-secondary" @onclick="() => StartAdjust(record)">Refund / adjust</button>
+								}
+							</td>
+						</tr>
+
+						@if (adjustFor == record.TransactionId)
+						{
+							<tr>
+								<td colspan="6">
+									<div class="border rounded p-3">
+										<h5>Request a refund or adjustment</h5>
+										<p class="mb-2">
+											@if (isManager)
+											{
+												<span>As a manager your request is approved and applied immediately. It is logged for auditing.</span>
+											}
+											else
+											{
+												<span>A manager must approve this before anything changes.</span>
+											}
+										</p>
+										<div class="row g-2 mb-2" style="max-width: 520px;">
+											<div class="col-6">
+												<label class="form-label" for="adjType">Type</label>
+												<select id="adjType" class="form-select" @bind="adjustType">
+													@if (record.RefundableAmount > 0)
+													{
+														<option value="@AdjustmentType.Refund">Refund to card</option>
+													}
+													@if (record.IsOutstanding)
+													{
+														<option value="@AdjustmentType.Credit">Credit (reduce charge)</option>
+														<option value="@AdjustmentType.Fee">Fee (increase charge)</option>
+													}
+												</select>
+											</div>
+											<div class="col-6">
+												<label class="form-label" for="adjAmount">Amount</label>
+												<input id="adjAmount" class="form-control" type="number" step="0.01" min="0.01" @bind="adjustAmount" />
+											</div>
+										</div>
+										<div class="mb-2" style="max-width: 520px;">
+											<label class="form-label" for="adjReason">Reason</label>
+											<textarea id="adjReason" class="form-control" rows="2" maxlength="500" @bind="adjustReason"></textarea>
+										</div>
+										<button class="btn btn-primary btn-sm" disabled="@isBusy" @onclick="SubmitAdjust">Submit</button>
+										<button class="btn btn-link btn-sm" @onclick="() => adjustFor = null">Cancel</button>
+									</div>
+								</td>
+							</tr>
+						}
+					}
+				</tbody>
+			</table>
+		}
+	}
+}
+
+@code {
+	private bool isLoading = true;
+	private bool isAllowed;
+	private bool isManager;
+	private bool isBusy;
+	private int userId;
+
+	private List<FailedAlert> alerts = new();
+	private string searchTerm = string.Empty;
+	private bool searched;
+	private List<Member> matches = new();
+
+	private Payables? payables;
+	private List<BillingRecord> history = new();
+	private HashSet<int> pendingTransactions = new();
+	private PaySource selected = new(PayKind.Membership);
+	private ChargeQuote? quote;
+
+	private string holder = string.Empty;
+	private string number = string.Empty;
+	private int expiryMonth = DateTime.Today.Month;
+	private int expiryYear = DateTime.Today.Year + 2;
+	private string cvc = string.Empty;
+
+	private string? resultMessage;
+	private bool resultIsError;
+	private BillingRecord? lastRecord;
+
+	private int? adjustFor;
+	private AdjustmentType adjustType;
+	private decimal adjustAmount;
+	private string adjustReason = string.Empty;
+
+	private string ResultClass => resultIsError ? "alert-danger" : "alert-success";
+
+	private static string BadgeClass(BillingPaymentStatus status) => status switch
+	{
+		BillingPaymentStatus.Paid => "bg-success",
+		BillingPaymentStatus.Pending => "bg-warning text-dark",
+		BillingPaymentStatus.Failed => "bg-danger",
+		BillingPaymentStatus.Refunded => "bg-secondary",
+		_ => "bg-info text-dark"
+	};
+
+	protected override async Task OnInitializedAsync()
+	{
+		var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		if (int.TryParse(authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out userId))
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			isAllowed = await BillingAccess.IsBillingStaffAsync(db, userId);
+			isManager = await BillingAccess.IsManagerAsync(db, userId);
+			if (isAllowed)
+			{
+				alerts = await BillingService.GetFailedAlertsAsync(db);
+			}
+		}
+
+		isLoading = false;
+	}
+
+	private async Task SearchKey(KeyboardEventArgs e)
+	{
+		if (e.Key == "Enter")
+		{
+			await SearchAsync();
+		}
+	}
+
+	private async Task SearchAsync()
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		matches = await BillingService.SearchMembersAsync(db, searchTerm);
+		searched = true;
+	}
+
+	private async Task OpenMember(int memberId, int? chargeToPay)
+	{
+		resultMessage = null;
+		adjustFor = null;
+		matches = new();
+		searched = false;
+		await LoadMemberAsync(memberId);
+
+		if (chargeToPay is int id)
+		{
+			await Select(new PaySource(PayKind.Outstanding, null, id));
+		}
+		else if (payables?.Plan is not null && payables.Member.MembershipStatus != MemberMembershipStatus.Inactive)
+		{
+			await Select(new PaySource(PayKind.Membership));
+		}
+	}
+
+	private async Task LoadMemberAsync(int memberId)
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		payables = await BillingService.GetPayablesAsync(db, memberId);
+		history = payables is null ? new() : (await BillingService.GetHistoryAsync(db, memberId)).Take(15).ToList();
+		var ids = history.Select(h => h.TransactionId).ToList();
+		pendingTransactions = (await db.BillingAdjustments.AsNoTracking()
+			.Where(a => a.Status == AdjustmentStatus.Pending && ids.Contains(a.TransactionId))
+			.Select(a => a.TransactionId)
+			.ToListAsync()).ToHashSet();
+		alerts = await BillingService.GetFailedAlertsAsync(db);
+		quote = null;
+	}
+
+	private async Task Select(PaySource source)
+	{
+		selected = source;
+		quote = null;
+		if (payables is null)
+		{
+			return;
+		}
+
+		await using var db = await DbFactory.CreateDbContextAsync();
+		var (q, error) = await BillingService.QuoteAsync(db, payables.Member.UserId, source);
+		quote = q;
+		if (q is null)
+		{
+			resultMessage = error;
+			resultIsError = true;
+		}
+	}
+
+	private void Fill(string testNumber)
+	{
+		number = testNumber;
+		holder = string.IsNullOrWhiteSpace(holder) ? payables?.Member.Name ?? "Test Cardholder" : holder;
+		expiryMonth = 12;
+		expiryYear = DateTime.Today.Year + 2;
+		cvc = "123";
+	}
+
+	private async Task PayAsync()
+	{
+		if (payables is null || isBusy)
+		{
+			return;
+		}
+
+		isBusy = true;
+		try
+		{
+			var memberId = payables.Member.UserId;
+			var card = new CardDetails(number, holder, expiryMonth, expiryYear, cvc);
+
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var result = await BillingService.ProcessPaymentAsync(db, Gateway, userId, memberId, selected, card);
+
+			resultMessage = result.Message;
+			resultIsError = result.Outcome != PaymentOutcome.Approved;
+			lastRecord = result.Record;
+
+			// The card is only held while the form is open: clear it whatever the outcome.
+			number = string.Empty;
+			cvc = string.Empty;
+
+			if (result.Outcome is PaymentOutcome.Approved or PaymentOutcome.Declined)
+			{
+				await LoadMemberAsync(memberId);
+				selected = new PaySource(PayKind.Membership);
+			}
+		}
+		catch (Exception)
+		{
+			resultMessage = "The payment couldn't be completed. Check the transaction list before trying again.";
+			resultIsError = true;
+			number = string.Empty;
+			cvc = string.Empty;
+		}
+		finally
+		{
+			isBusy = false;
+		}
+	}
+
+	private async Task Acknowledge(int transactionId)
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		await BillingService.AcknowledgeAlertAsync(db, userId, transactionId);
+		alerts = await BillingService.GetFailedAlertsAsync(db);
+	}
+
+	private void StartAdjust(BillingRecord record)
+	{
+		adjustFor = record.TransactionId;
+		adjustType = record.RefundableAmount > 0 ? AdjustmentType.Refund : AdjustmentType.Credit;
+		adjustAmount = record.RefundableAmount > 0 ? record.RefundableAmount : record.AmountDue;
+		adjustReason = string.Empty;
+		resultMessage = null;
+	}
+
+	private async Task SubmitAdjust()
+	{
+		if (adjustFor is not int transactionId || payables is null || isBusy)
+		{
+			return;
+		}
+
+		isBusy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var result = await BillingAdjustmentService.RequestAsync(
+				db, Gateway, userId, transactionId, adjustType, adjustAmount, adjustReason);
+
+			resultMessage = result.Message;
+			resultIsError = result.Outcome is not (AdjustmentOutcome.Submitted or AdjustmentOutcome.Applied);
+			lastRecord = null;
+			if (!resultIsError)
+			{
+				adjustFor = null;
+				await LoadMemberAsync(payables.Member.UserId);
+			}
+		}
+		catch (Exception)
+		{
+			resultMessage = "The request couldn't be saved. Please try again.";
+			resultIsError = true;
+		}
+		finally
+		{
+			isBusy = false;
+		}
+	}
+}
