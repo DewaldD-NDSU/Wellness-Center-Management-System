@@ -6,6 +6,7 @@
 @using Microsoft.EntityFrameworkCore
 @using Wellness_Center_Management_System.Data
 @using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
 
 @inject IDbContextFactory<WellnessCenterContext> DbFactory
 @inject AuthenticationStateProvider AuthenticationStateProvider
@@ -14,7 +15,12 @@
 
 <h1>My Reservations</h1>
 
-<p>View the classes and programs you have reserved spots in.</p>
+<p>View, cancel, or leave the waitlist for the classes and programs you (and your dependents) have signed up for.</p>
+
+@if (!string.IsNullOrEmpty(actionMessage))
+{
+    <div class="alert @(actionIsError ? "alert-danger" : "alert-success")" role="status">@actionMessage</div>
+}
 
 @if (isLoading)
 {
@@ -30,43 +36,27 @@ else if (reservations.Count == 0)
 }
 else
 {
-    @foreach (var reservation in reservations)
+    <h3>Current Registrations</h3>
+
+    @if (CurrentReservations.Count == 0)
     {
-        <div class="card mb-3 p-3">
-            <h4>@reservation.ServiceName</h4>
+        <p>You have no current registrations.</p>
+    }
 
-            @if (reservation.DependentName is not null)
-            {
-                <p>
-                    <strong>Participant:</strong>
-                    @reservation.DependentName (dependent)
-                </p>
-            }
+    @foreach (var reservation in CurrentReservations)
+    {
+        @ReservationCard(reservation)
+    }
 
-            <p>@reservation.Description</p>
+    @if (PastReservations.Count > 0)
+    {
+        <h3 class="mt-4">Past &amp; Cancelled</h3>
+        <p class="text-muted">Registrations are released automatically once their session has ended.</p>
 
-            <p>
-                <strong>Date:</strong>
-                @reservation.StartTime.ToString("MMMM d, yyyy")
-            </p>
-
-            <p>
-                <strong>Time:</strong>
-                @reservation.StartTime.ToString("h:mm tt")
-                -
-                @reservation.EndTime.ToString("h:mm tt")
-            </p>
-
-            <p>
-                <strong>Location:</strong>
-                @reservation.RoomLocation
-            </p>
-
-            <p>
-                <strong>Reservation Status:</strong>
-                @reservation.Status
-            </p>
-        </div>
+        @foreach (var reservation in PastReservations)
+        {
+            @ReservationCard(reservation)
+        }
     }
 }
 
@@ -74,6 +64,148 @@ else
     private List<ReservationViewModel> reservations = new();
     private bool isLoading = true;
     private string? errorMessage;
+
+    private int userId;
+    private int? confirmingId;
+    private int? cancellingId;
+    private string? actionMessage;
+    private bool actionIsError;
+
+    // Only registrations whose session hasn't started can be cancelled.
+    private static bool CanCancel(ReservationViewModel reservation) =>
+        IsCurrent(reservation) && reservation.StartTime > DateTime.Now;
+
+    private async Task CancelAsync(ReservationViewModel reservation)
+    {
+        if (cancellingId is not null)
+        {
+            return;
+        }
+
+        cancellingId = reservation.ReservationId;
+        actionMessage = null;
+
+        try
+        {
+            await using var context = await DbFactory.CreateDbContextAsync();
+            var result = await ReservationService.CancelAsync(context, reservation.ReservationId, userId);
+
+            actionIsError = result.Outcome != CancelOutcome.Cancelled;
+
+            var target = reservation.DependentName is null ? "your" : $"{reservation.DependentName}'s";
+
+            actionMessage = result.Outcome switch
+            {
+                CancelOutcome.Cancelled when result.WasWaitlisted =>
+                    $"{target} spot on the {reservation.ServiceName} waitlist was removed.",
+                CancelOutcome.Cancelled when result.PromotedFromWaitlist =>
+                    $"{target} {reservation.ServiceName} registration was cancelled. The next person on the waitlist was moved into the spot.",
+                CancelOutcome.Cancelled =>
+                    $"{target} {reservation.ServiceName} registration was cancelled.",
+                CancelOutcome.AlreadyStarted =>
+                    "This session has already started, so it can no longer be cancelled.",
+                CancelOutcome.NotActive =>
+                    "This registration was already cancelled or has ended.",
+                CancelOutcome.NotAllowed =>
+                    "You can only cancel your own registrations or those of dependents in your household.",
+                _ => "That registration could not be found."
+            };
+
+            await LoadAsync();
+        }
+        catch (Exception)
+        {
+            actionIsError = true;
+            actionMessage = "There was a problem cancelling this registration. Please try again.";
+        }
+        finally
+        {
+            cancellingId = null;
+            confirmingId = null;
+        }
+    }
+    // Held registrations only: confirmed or waitlisted for a session that has not ended yet.
+    private List<ReservationViewModel> CurrentReservations =>
+        reservations.Where(IsCurrent).ToList();
+
+    private List<ReservationViewModel> PastReservations =>
+        reservations.Where(r => !IsCurrent(r)).OrderByDescending(r => r.StartTime).ToList();
+
+    private static bool IsCurrent(ReservationViewModel reservation) =>
+        (reservation.Status == ReservationStatus.Confirmed || reservation.Status == ReservationStatus.Waitlisted)
+        && reservation.EndTime >= DateTime.Now;
+
+    // Shows Expired right away for ended sessions, even if the background sweep hasn't updated the row yet.
+    private static string StatusText(ReservationViewModel reservation) =>
+        !IsCurrent(reservation) && reservation.Status is ReservationStatus.Confirmed or ReservationStatus.Waitlisted
+            ? nameof(ReservationStatus.Expired)
+            : reservation.Status.ToString();
+
+    private RenderFragment ReservationCard(ReservationViewModel reservation) => @<div class="card mb-3 p-3">
+        <h4>@reservation.ServiceName</h4>
+
+        @if (reservation.DependentName is not null)
+        {
+            <p>
+                <strong>Participant:</strong>
+                @reservation.DependentName (dependent)
+            </p>
+        }
+
+        <p>@reservation.Description</p>
+
+        <p>
+            <strong>Date:</strong>
+            @reservation.StartTime.ToString("MMMM d, yyyy")
+        </p>
+
+        <p>
+            <strong>Time:</strong>
+            @reservation.StartTime.ToString("h:mm tt")
+            -
+            @reservation.EndTime.ToString("h:mm tt")
+        </p>
+
+        <p>
+            <strong>Location:</strong>
+            @reservation.RoomLocation
+        </p>
+
+        <p>
+            <strong>Reservation Status:</strong>
+            @StatusText(reservation)
+        </p>
+
+        @if (CanCancel(reservation))
+        {
+            var isWaitlisted = reservation.Status == ReservationStatus.Waitlisted;
+
+            @if (confirmingId == reservation.ReservationId)
+            {
+                <div class="alert alert-warning mb-0">
+                    <p class="mb-2">
+                        <strong>@(isWaitlisted ? "Leave this waitlist?" : "Cancel this registration?")</strong>
+                        @(isWaitlisted ? "" : "Your spot will be released to the next person in line.")
+                    </p>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-danger btn-sm" disabled="@(cancellingId is not null)"
+                                @onclick="() => CancelAsync(reservation)">
+                            @(cancellingId == reservation.ReservationId ? "Cancelling..." : (isWaitlisted ? "Yes, leave waitlist" : "Yes, cancel"))
+                        </button>
+                        <button type="button" class="btn btn-secondary btn-sm" @onclick="() => confirmingId = null">Keep it</button>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div>
+                    <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => confirmingId = reservation.ReservationId">
+                        @(isWaitlisted ? "Leave Waitlist" : "Cancel Registration")
+                    </button>
+                </div>
+            }
+        }
+    </div>;
 
     protected override async Task OnInitializedAsync()
     {
@@ -87,12 +219,27 @@ else
             var userIdValue =
                 user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
 
-            if (!int.TryParse(userIdValue, out var userId))
+            if (!int.TryParse(userIdValue, out userId))
             {
                 errorMessage = "Unable to identify your account.";
                 return;
             }
 
+            await LoadAsync();
+        }
+        catch (Exception)
+        {
+            errorMessage = "There was a problem loading your reservations.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        {
             using var context = DbFactory.CreateDbContext();
 
             // A household's primary guardian also sees their dependents' reservations.
@@ -143,14 +290,6 @@ else
             }
 
             reservations = results;
-        }
-        catch (Exception)
-        {
-            errorMessage = "There was a problem loading your reservations.";
-        }
-        finally
-        {
-            isLoading = false;
         }
     }
 

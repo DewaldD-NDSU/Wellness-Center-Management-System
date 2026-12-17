@@ -66,7 +66,7 @@
 							<th>Age</th>
 							<th>Phone</th>
 							<th>Membership</th>
-							<th>Upcoming Reservations</th>
+							<th>Current Registrations</th>
 							<th>Youth Consent</th>
 							<th></th>
 						</tr>
@@ -91,7 +91,13 @@
 								<td>@AgeText(dependent)</td>
 								<td>@(dependent.Phone ?? "Not provided")</td>
 								<td>@MembershipText(dependent)</td>
-								<td>@(upcomingCounts.GetValueOrDefault(dependent.UserId))</td>
+								<td>
+									<button type="button" class="btn btn-sm btn-outline-primary"
+											@onclick="() => ToggleRegistrations(dependent.UserId)">
+										@(registrations.GetValueOrDefault(dependent.UserId)?.Count ?? 0)
+										@(expandedId == dependent.UserId ? "(hide)" : "(view)")
+									</button>
+								</td>
 								<td>
 									@if (consentOnFile.Contains(dependent.UserId))
 									{
@@ -112,6 +118,38 @@
 									</a>
 								</td>
 							</tr>
+
+							@if (expandedId == dependent.UserId)
+							{
+								var current = registrations.GetValueOrDefault(dependent.UserId) ?? new();
+								<tr class="table-light">
+									<td colspan="8">
+										<strong>@dependent.Name's current registrations</strong>
+										@if (current.Count == 0)
+										{
+											<p class="text-muted mb-0">
+												Not registered for any upcoming programs.
+												<a href="classes?dependent=@dependent.UserId">Browse youth programs</a>
+											</p>
+										}
+										else
+										{
+											<ul class="mb-0">
+												@foreach (var registration in current)
+												{
+													<li>
+														@registration.ServiceName &mdash;
+														@registration.StartTime.ToString("MMM d, yyyy h:mm tt")
+														(@registration.RoomLocation)
+														<span class="badge @(registration.Status == ReservationStatus.Confirmed ? "bg-success" : "bg-warning text-dark")">@registration.Status</span>
+													</li>
+												}
+											</ul>
+											<a class="d-inline-block mt-2" href="my-reservations">Cancel or leave a waitlist in My Reservations</a>
+										}
+									</td>
+								</tr>
+							}
 						}
 
 						@if (dependents.Count == 0)
@@ -221,7 +259,9 @@
 	private Member? guardian;
 	private Household? household;
 	private List<Member> dependents = new();
-	private Dictionary<int, int> upcomingCounts = new();
+	// Held registrations per dependent: confirmed or waitlisted for sessions that have not ended.
+	private Dictionary<int, List<DependentRegistration>> registrations = new();
+	private int? expandedId;
 	private HashSet<int> consentOnFile = new();
 
 	private bool isLoading = true;
@@ -277,7 +317,7 @@
 
 		household = null;
 		dependents = new();
-		upcomingCounts = new();
+		registrations = new();
 		consentOnFile = new();
 		canManage = false;
 
@@ -315,15 +355,20 @@
 		var dependentIds = dependents.Select(d => d.UserId).ToList();
 		var now = DateTime.Now;
 
-		upcomingCounts = await (
+		var held = await (
 			from r in db.Reservations.AsNoTracking()
 			join ps in db.ProgramSessions.AsNoTracking() on r.ProgramSessionId equals ps.SessionId
+			join service in db.ServiceCatalogs.AsNoTracking() on ps.ServiceId equals service.ServiceId
 			where dependentIds.Contains(r.MemberId)
-				&& r.Status == ReservationStatus.Confirmed
-				&& ps.StartTime >= now
-			group r by r.MemberId into g
-			select new { MemberId = g.Key, Count = g.Count() }
-		).ToDictionaryAsync(x => x.MemberId, x => x.Count);
+				&& (r.Status == ReservationStatus.Confirmed || r.Status == ReservationStatus.Waitlisted)
+				&& ps.EndTime >= now
+			orderby ps.StartTime
+			select new DependentRegistration(r.MemberId, service.ServiceName, ps.StartTime, ps.RoomLocation, r.Status)
+		).ToListAsync();
+
+		registrations = held
+			.GroupBy(x => x.MemberId)
+			.ToDictionary(g => g.Key, g => g.ToList());
 
 		var consentIds = await db.PolicyConsents
 			.AsNoTracking()
@@ -335,6 +380,11 @@
 
 		consentOnFile = consentIds.ToHashSet();
 	}
+
+	private void ToggleRegistrations(int dependentId) =>
+		expandedId = expandedId == dependentId ? null : dependentId;
+
+	private record DependentRegistration(int MemberId, string ServiceName, DateTime StartTime, string RoomLocation, ReservationStatus Status);
 
 	private void StartAdd()
 	{

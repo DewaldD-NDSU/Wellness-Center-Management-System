@@ -16,7 +16,7 @@
 
     <h1>Available Classes</h1>
 
-    <p>Browse fitness classes and programs offered by the Wellness Center.</p>
+    <p>Browse the Wellness Center's adult programs and youth programs. Members register themselves for adult programs; a household's primary guardian registers dependents for youth programs.</p>
 
     @if (isLoading)
     {
@@ -71,8 +71,35 @@
             </div>
         }
 
+        @foreach (var section in ProgramSections)
+        {
+        <h2 class="mt-4">@section.Title</h2>
+        <p class="text-muted">@section.Description</p>
+
+        @if (currentMember is not null && section.IsYouth && !IsDependentSelected)
+        {
+            <div class="alert alert-secondary">
+                Youth programs are registered by a guardian for a dependent.
+                @(dependents.Count > 0
+                    ? "Choose a dependent under \"Registering for\" above to register them."
+                    : "Add a dependent to get started.")
+                <a href="my-household">Go to My Household</a>
+            </div>
+        }
+        else if (IsDependentSelected && !section.IsYouth)
+        {
+            <div class="alert alert-secondary">
+                Adult programs are for members 18 and older. Switch "Registering for" back to yourself to register.
+            </div>
+        }
+
+        @if (section.Programs.Count == 0)
+        {
+            <p>There are currently no @section.Title.ToLowerInvariant() available.</p>
+        }
+
         <div class="row">
-            @foreach (var fitnessClass in classes)
+            @foreach (var fitnessClass in section.Programs)
             {
                 <div class="col-md-6 col-lg-4 mb-4">
 
@@ -188,11 +215,31 @@
                                                 @(IsDependentSelected ? $"{participant!.Name} is not eligible" : "You are not eligible")
                                             </span>
                                         }
+                                        else if (heldSessions.TryGetValue(session.SessionId, out var heldStatus))
+                                        {
+                                            <span class="badge @(heldStatus == ReservationStatus.Confirmed ? "bg-success" : "bg-info text-dark")">
+                                                @(IsDependentSelected ? $"{participant!.Name} is" : "You are")
+                                                @(heldStatus == ReservationStatus.Confirmed ? "registered" : "on the waitlist")
+                                            </span>
+                                            <a href="my-reservations" class="ms-2">Manage in My Reservations</a>
+                                        }
                                         else if (session.AvailableSpots <= 0)
                                         {
                                             <span class="badge bg-warning text-dark">
                                                 Session Full
                                             </span>
+
+                                            <button class="btn btn-outline-primary w-100 mt-2"
+                                                    disabled="@registeringSessions.Contains(session.SessionId)"
+                                                    @onclick="() => RegisterForSession(session.SessionId)">
+
+                                                @(registeringSessions.Contains(session.SessionId)
+                                                    ? "Joining waitlist..."
+                                                    : "Join Waitlist")
+                                            </button>
+                                            <small class="text-muted d-block mt-1">
+                                                You'll be moved into the session automatically if a spot opens up.
+                                            </small>
                                         }
                                         else
                                         {
@@ -225,6 +272,7 @@
                 </div>
             }
         </div>
+        }
     }
 
 </div>
@@ -248,11 +296,46 @@
         participant is not null &&
         participant.UserId != currentMember.UserId;
 
+    private record ProgramSection(string Title, string Description, bool IsYouth, List<ServiceViewModel> Programs);
+
+    // The section that matches who is being registered is listed first.
+    private List<ProgramSection> ProgramSections
+    {
+        get
+        {
+            var adult = new ProgramSection(
+                "Adult Programs",
+                "Programs for members 18 and older.",
+                false,
+                classes.Where(c => !c.IsYouthProgram).ToList());
+
+            var youth = new ProgramSection(
+                "Youth Programs",
+                "Programs for children and teens under 18, registered by a guardian.",
+                true,
+                classes.Where(c => c.IsYouthProgram).ToList());
+
+            return IsDependentSelected ? [youth, adult] : [adult, youth];
+        }
+    }
+
     private bool isLoading = true;
     private string? errorMessage;
 
     private HashSet<int> registeringSessions = new();
     private Dictionary<int, string> registrationMessages = new();
+
+    // Sessions the selected participant already holds (confirmed or waitlisted), keyed by session id.
+    private Dictionary<int, ReservationStatus> heldSessions = new();
+
+    private static async Task<Dictionary<int, ReservationStatus>> LoadHeldSessionsAsync(
+        WellnessCenterContext context, int memberId) =>
+        await context.Reservations
+            .AsNoTracking()
+            .Where(r => r.MemberId == memberId &&
+                        (r.Status == ReservationStatus.Confirmed ||
+                         r.Status == ReservationStatus.Waitlisted))
+            .ToDictionaryAsync(r => r.ProgramSessionId, r => r.Status);
 
     protected override async Task OnInitializedAsync()
     {
@@ -280,6 +363,8 @@
                     SelectParticipant(
                         dependents.FirstOrDefault(d => d.UserId == DependentId)
                         ?? currentMember);
+
+                    heldSessions = await LoadHeldSessionsAsync(context, participant!.UserId);
                 }
             }
 
@@ -307,6 +392,7 @@
                     AgeMax = service.AgeMax,
                     PrerequisiteTier = service.PrerequisiteTier,
                     IsAvailable = service.IsAvailable,
+                    IsYouthProgram = service.IsYouthProgram,
 
                     Sessions = sessions
                         .Where(s => s.ServiceId == service.ServiceId)
@@ -383,7 +469,7 @@
         memberAge = CalculateAgeOrNull(selected.DateOfBirth);
     }
 
-    private void OnParticipantChanged(ChangeEventArgs e)
+    private async Task OnParticipantChanged(ChangeEventArgs e)
     {
         if (!int.TryParse(e.Value?.ToString(), out var selectedId))
         {
@@ -402,6 +488,11 @@
         SelectParticipant(selected);
         registrationMessages.Clear();
 
+        await using (var context = await DbFactory.CreateDbContextAsync())
+        {
+            heldSessions = await LoadHeldSessionsAsync(context, selected.UserId);
+        }
+
         foreach (var service in classes)
         {
             EvaluateEligibility(service);
@@ -419,6 +510,17 @@
         }
 
         var who = IsDependentSelected ? $"{participant.Name}'s" : "Your";
+
+        // Adult programs are for the member themselves, youth programs for dependents.
+        var wrongAudience = IsDependentSelected != service.IsYouthProgram;
+
+        if (wrongAudience)
+        {
+            service.EligibilityReasons.Add(
+                service.IsYouthProgram
+                    ? "Youth programs are registered by a guardian for a dependent."
+                    : "Adult programs are for members registering themselves, not dependents.");
+        }
 
         if (!service.IsAvailable)
         {
@@ -451,8 +553,9 @@
             service.EligibilityReasons.Add(
                 $"{who} date of birth is unavailable.");
         }
-        else if (memberAge < service.AgeMin ||
-                 memberAge > service.AgeMax)
+        else if (!wrongAudience &&
+                 (memberAge < service.AgeMin ||
+                  memberAge > service.AgeMax))
         {
             service.EligibilityReasons.Add(
                 $"This service requires an age between {service.AgeMin} and {service.AgeMax}.");
@@ -460,6 +563,7 @@
 
         service.IsEligible =
             service.IsAvailable &&
+            !wrongAudience &&
             participant.MembershipStatus == MemberMembershipStatus.Active &&
             participantPlan is not null &&
             participantPlan.TierLevel >= service.PrerequisiteTier &&
@@ -572,6 +676,17 @@
                 return;
             }
 
+            // Enforced on the server too: dependents only join youth programs and members only join adult programs.
+            if (isDependent != service.IsYouthProgram)
+            {
+                registrationMessages[sessionId] =
+                    service.IsYouthProgram
+                        ? "Youth programs can only be booked by a guardian for a dependent."
+                        : "Adult programs can't be booked for dependents. Please register yourself.";
+
+                return;
+            }
+
             if (member.MembershipStatus != MemberMembershipStatus.Active)
             {
                 registrationMessages[sessionId] =
@@ -630,13 +745,8 @@
                 return;
             }
 
-            if (!session.CheckCapacity())
-            {
-                registrationMessages[sessionId] =
-                    "Sorry, this session is full.";
-
-                return;
-            }
+            // A full session puts the participant on its waitlist instead; only confirmed reservations use up capacity.
+            var joinWaitlist = !session.CheckCapacity();
 
             // The reservation and the session's ReservedCount are saved in one transaction so they can't drift apart.
             var reservation = new Reservation
@@ -644,14 +754,24 @@
                 MemberId = member.UserId,
                 ProgramSessionId = sessionId,
                 ReservationDate = DateTime.UtcNow,
-                Status = ReservationStatus.Confirmed
+                Status = joinWaitlist ? ReservationStatus.Waitlisted : ReservationStatus.Confirmed
             };
 
             context.Reservations.Add(reservation);
 
-            session.ReservedCount++;
+            if (!joinWaitlist)
+            {
+                session.ReservedCount++;
+            }
 
             await context.SaveChangesAsync();
+
+            var position = joinWaitlist
+                ? await context.Reservations.CountAsync(r =>
+                    r.ProgramSessionId == sessionId &&
+                    r.Status == ReservationStatus.Waitlisted &&
+                    r.ReservationId <= reservation.ReservationId)
+                : 0;
 
             await transaction.CommitAsync();
 
@@ -661,13 +781,20 @@
 
             if (localSession is not null)
             {
-                localSession.AvailableSpots =
-                    Math.Max(0, localSession.AvailableSpots - 1);
+                localSession.AvailableSpots = joinWaitlist
+                    ? 0
+                    : Math.Max(0, localSession.AvailableSpots - 1);
             }
 
-            registrationMessages[sessionId] = isDependent
-                ? $"Successfully registered {who}! You can view the reservation under My Reservations."
-                : "Successfully registered! You can view your reservation under My Reservations.";
+            heldSessions[sessionId] = reservation.Status;
+
+            registrationMessages[sessionId] = joinWaitlist
+                ? (isDependent
+                    ? $"This session is full, so {who} was added to the waitlist (position {position}). You'll find it under My Reservations."
+                    : $"This session is full, so you were added to the waitlist (position {position}). You'll find it under My Reservations.")
+                : (isDependent
+                    ? $"Successfully registered {who}! You can view the reservation under My Reservations."
+                    : "Successfully registered! You can view your reservation under My Reservations.");
         }
         catch (Exception)
         {
@@ -690,6 +817,7 @@
         public int AgeMax { get; set; }
         public int PrerequisiteTier { get; set; }
         public bool IsAvailable { get; set; }
+        public bool IsYouthProgram { get; set; }
         public bool IsEligible { get; set; }
 
         public List<string> EligibilityReasons { get; set; } = new();

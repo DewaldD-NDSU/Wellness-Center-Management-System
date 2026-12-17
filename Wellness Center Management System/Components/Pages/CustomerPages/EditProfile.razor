@@ -1,0 +1,189 @@
+@page "/edit-profile"
+@attribute [ExcludeFromInteractiveRouting]
+@* Rendered statically (not interactive) because the login cookie holds the name and email, so it has to be re-issued on the HTTP response. *@
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Authentication.Cookies
+@using Wellness_Center_Management_System.Services
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject NavigationManager Navigation
+
+<PageTitle>Edit Profile</PageTitle>
+
+<h1>Edit Profile</h1>
+
+<div style="max-width: 400px;">
+	@if (notFound)
+	{
+		<div class="alert alert-danger">Your account could not be loaded.</div>
+	}
+	else if (Input is not null)
+	{
+		@if (errorMessage is not null)
+		{
+			<div class="alert alert-danger">@errorMessage</div>
+		}
+
+		<EditForm Model="Input" FormName="edit-profile" OnValidSubmit="SaveAsync" method="post">
+			<DataAnnotationsValidator />
+			<ValidationSummary class="text-danger" />
+
+			<div class="mb-3">
+				<label for="name" class="form-label">Full name</label>
+				<InputText id="name" class="form-control" @bind-Value="Input.Name" autocomplete="name" />
+			</div>
+
+			<div class="mb-3">
+				<label for="email" class="form-label">Email</label>
+				<InputText id="email" class="form-control" @bind-Value="Input.Email" autocomplete="username" />
+				<div class="form-text">This is also the email you use to log in.</div>
+			</div>
+
+			@if (isMember)
+			{
+				<div class="mb-3">
+					<label for="dob" class="form-label">Date of birth</label>
+					<InputDate id="dob" class="form-control" @bind-Value="Input.DateOfBirth" autocomplete="bday"
+							   max="@DateTime.Today.ToString("yyyy-MM-dd")" />
+					<div class="form-text">Used to match you with age-appropriate programs. Members must be 18 or older.</div>
+				</div>
+			}
+
+			<div class="mb-3">
+				<label for="phone" class="form-label">Phone</label>
+				<InputText id="phone" class="form-control" @bind-Value="Input.Phone" autocomplete="tel" />
+			</div>
+
+			<button type="submit" class="btn btn-primary">Save Changes</button>
+			<a href="customer-portal" class="btn btn-outline-secondary ms-2">Cancel</a>
+			<a href="change-password" class="btn btn-link">Change password</a>
+		</EditForm>
+	}
+</div>
+
+@code {
+	[CascadingParameter]
+	private HttpContext HttpContext { get; set; } = default!;
+
+	[SupplyParameterFromForm]
+	private ProfileModel? Input { get; set; }
+
+	private string? errorMessage;
+	private bool notFound;
+
+	// Only members have a date of birth; household logins don't.
+	private bool isMember;
+
+	private int? CurrentUserId =>
+		int.TryParse(HttpContext.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : null;
+
+	protected override async Task OnInitializedAsync()
+	{
+		if (CurrentUserId is not int userId)
+		{
+			notFound = true;
+			return;
+		}
+
+		await using var db = await DbFactory.CreateDbContextAsync();
+		var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.UserId == userId);
+		if (user is null)
+		{
+			notFound = true;
+			return;
+		}
+
+		isMember = user is Member;
+
+		// On a form post Input is already filled from the submitted values; otherwise start from the saved profile.
+		Input ??= new ProfileModel
+		{
+			Name = user.Name,
+			Email = user.Email,
+			Phone = user.Phone,
+			DateOfBirth = user is Member { DateOfBirth: var dob } && AgeHelper.HasDateOfBirth(dob) ? dob : null
+		};
+	}
+
+	private async Task SaveAsync()
+	{
+		// The account always comes from the login cookie, never from the form, so nobody can edit someone else's.
+		if (CurrentUserId is not int userId || Input is null)
+		{
+			return;
+		}
+
+		var email = Input.Email.Trim();
+
+		await using var db = await DbFactory.CreateDbContextAsync();
+		var user = await db.Users.FirstOrDefaultAsync(u => u.UserId == userId);
+		if (user is null)
+		{
+			notFound = true;
+			return;
+		}
+
+		if (await db.Users.AnyAsync(u => u.Email == email && u.UserId != userId))
+		{
+			errorMessage = "An account with this email already exists.";
+			return;
+		}
+
+		if (user is Member member)
+		{
+			if (Input.DateOfBirth is not DateTime dateOfBirth)
+			{
+				errorMessage = "Please enter your date of birth.";
+				return;
+			}
+
+			if (dateOfBirth.Date > DateTime.Today || AgeHelper.CalculateAge(dateOfBirth) < ServiceCatalog.AdultAge)
+			{
+				errorMessage = "Members must be 18 or older. Children are added as dependents under My Household.";
+				return;
+			}
+
+			member.DateOfBirth = dateOfBirth.Date;
+		}
+
+		user.UpdateProfile(
+			Input.Name.Trim(),
+			email,
+			string.IsNullOrWhiteSpace(Input.Phone) ? null : Input.Phone.Trim(),
+			user.AccessCardId);
+
+		try
+		{
+			await db.SaveChangesAsync();
+		}
+		catch (DbUpdateException)
+		{
+			errorMessage = "An account with this email already exists.";
+			return;
+		}
+
+		// Re-issue the cookie so the name in the header and the email claim reflect the change.
+		await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, AuthHelper.CreatePrincipal(user));
+
+		Navigation.NavigateTo("/customer-portal?updated=true", forceLoad: true);
+	}
+
+	private sealed class ProfileModel
+	{
+		[Required]
+		[StringLength(100, MinimumLength = 2)]
+		public string Name { get; set; } = string.Empty;
+
+		[Required]
+		[EmailAddress]
+		[StringLength(254)]
+		public string Email { get; set; } = string.Empty;
+
+		[Phone]
+		[StringLength(20)]
+		public string? Phone { get; set; }
+
+		public DateTime? DateOfBirth { get; set; }
+	}
+}

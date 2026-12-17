@@ -35,6 +35,9 @@ builder.Services.AddQuickGridEntityFrameworkAdapter();
 
 builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 
+// Marks registrations as Expired once their session has ended.
+builder.Services.AddHostedService<Wellness_Center_Management_System.Services.ReservationExpiryService>();
+
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 
 var app = builder.Build();

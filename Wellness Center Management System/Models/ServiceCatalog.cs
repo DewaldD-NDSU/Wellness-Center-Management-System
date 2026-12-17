@@ -1,5 +1,6 @@
 
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 using Wellness_Center_Management_System.Models.Interfaces;
 
 namespace Wellness_Center_Management_System.Models
@@ -35,6 +36,13 @@ namespace Wellness_Center_Management_System.Models
         public int PrerequisiteTier { get; set; }
 
         public bool IsAvailable { get; set; } = true;
+
+        // Participants under this age are youth; youth programs are booked by a guardian for a dependent, adult programs by the member.
+        public const int AdultAge = 18;
+
+        // Derived from the age range (not stored), so no schema change is needed.
+        [NotMapped]
+        public bool IsYouthProgram => AgeMax < AdultAge;
 
         public void AddService(
             string serviceName,

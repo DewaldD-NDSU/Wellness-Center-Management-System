@@ -32,10 +32,44 @@
         <div class="profile-card">
             <h3>My Profile</h3>
 
+            @if (Updated)
+            {
+                <div class="alert alert-success">Your profile has been updated.</div>
+            }
+
             <p><strong>Name:</strong> @customer.Name</p>
             <p><strong>Email:</strong> @customer.Email</p>
             <p><strong>Phone:</strong> @(customer.Phone ?? "Not provided")</p>
             <p><strong>Account Type:</strong> @customer.UserType</p>
+
+            @if (member is not null)
+            {
+                @if (AgeHelper.HasDateOfBirth(member.DateOfBirth))
+                {
+                    <p>
+                        <strong>Date of Birth:</strong>
+                        @member.DateOfBirth.ToString("MMMM d, yyyy") (age @AgeHelper.CalculateAge(member.DateOfBirth))
+                    </p>
+                }
+                else
+                {
+                    <div class="alert alert-warning">
+                        <p class="mb-2"><strong>Add your date of birth</strong> so you can register for programs.</p>
+                        <div class="d-flex gap-2 align-items-center">
+                            <input type="date" class="form-control w-auto" @bind="dateOfBirthInput"
+                                   max="@DateTime.Today.ToString("yyyy-MM-dd")" />
+                            <button type="button" class="btn btn-primary" @onclick="SaveDateOfBirthAsync">Save</button>
+                        </div>
+                        @if (!string.IsNullOrEmpty(dateOfBirthError))
+                        {
+                            <p class="text-danger mt-2 mb-0">@dateOfBirthError</p>
+                        }
+                    </div>
+                }
+            }
+
+            <a href="/edit-profile" class="btn btn-outline-primary">Edit Profile</a>
+            <a href="/change-password" class="btn btn-outline-secondary ms-2">Change Password</a>
         </div>
 
         <div class="profile-card mt-3">
@@ -195,6 +229,9 @@
 </div>
 
 @code {
+    [SupplyParameterFromQuery]
+    private bool Updated { get; set; }
+
     private User? customer;
     private Member? member;
     private bool isLoading = true;
@@ -202,6 +239,37 @@
     private bool canManageHousehold;
     private List<Member> dependents = new();
 
+    // Only shown to members who have no date of birth on file yet.
+    private DateTime? dateOfBirthInput;
+    private string? dateOfBirthError;
+
+    private async Task SaveDateOfBirthAsync()
+    {
+        dateOfBirthError = null;
+
+        if (member is null || dateOfBirthInput is not DateTime dateOfBirth)
+        {
+            dateOfBirthError = "Please enter your date of birth.";
+            return;
+        }
+
+        if (dateOfBirth.Date > DateTime.Today || AgeHelper.CalculateAge(dateOfBirth) < ServiceCatalog.AdultAge)
+        {
+            dateOfBirthError = "Members must be 18 or older. Children are added as dependents under My Household.";
+            return;
+        }
+
+        await using var context = await DbFactory.CreateDbContextAsync();
+
+        // Only fills in a missing value; a date of birth that is already on file is never overwritten here.
+        var stored = await context.Members.FirstOrDefaultAsync(m => m.UserId == member.UserId);
+        if (stored is not null && !AgeHelper.HasDateOfBirth(stored.DateOfBirth))
+        {
+            stored.DateOfBirth = dateOfBirth.Date;
+            await context.SaveChangesAsync();
+            member.DateOfBirth = stored.DateOfBirth;
+        }
+    }
     private async Task LoadHouseholdAsync(WellnessCenterContext context, Member guardian)
     {
         // Members with no household can start one by adding a dependent.

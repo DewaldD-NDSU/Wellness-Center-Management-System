@@ -38,6 +38,8 @@ namespace Wellness_Center_Management_System.Models
     {
         Confirmed,
         Waitlisted,
-        Cancelled
+        Cancelled,
+        // Set automatically once the session has ended (see ReservationExpiryService); appended last so stored values don't change.
+        Expired
     }
 }

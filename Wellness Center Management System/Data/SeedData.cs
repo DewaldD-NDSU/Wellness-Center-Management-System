@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Wellness_Center_Management_System.Models;
+using Wellness_Center_Management_System.Services;
 
 namespace Wellness_Center_Management_System.Data
 {
@@ -17,7 +18,12 @@ namespace Wellness_Center_Management_System.Data
             }
 
             // Seed only an empty database, so restarting the app never duplicates data.
-            if (context.Users.Any()) return;
+            // Databases seeded before youth programs existed are brought up to date instead.
+            if (context.Users.Any())
+            {
+                EnsureReferenceData(context);
+                return;
+            }
 
             using var transaction = context.Database.BeginTransaction();
             var now = DateTime.UtcNow;
@@ -262,12 +268,12 @@ namespace Wellness_Center_Management_System.Data
                 });
 
             context.ServiceCatalogs.AddRange(
-                new ServiceCatalog { ServiceName = "Yoga", Description = "Flexibility and mindfulness class.", Price = 0m, AgeMin = 13, AgeMax = 99, PrerequisiteTier = 1 },
-                new ServiceCatalog { ServiceName = "Spin Class", Description = "High-energy indoor cycling.", Price = 0m, AgeMin = 16, AgeMax = 99, PrerequisiteTier = 2 },
-                new ServiceCatalog { ServiceName = "Strength Training", Description = "Guided weight training session.", Price = 0m, AgeMin = 16, AgeMax = 99, PrerequisiteTier = 2 },
-                new ServiceCatalog { ServiceName = "Pilates", Description = "Core strength and posture class.", Price = 0m, AgeMin = 13, AgeMax = 99, PrerequisiteTier = 1 },
-                new ServiceCatalog { ServiceName = "Water Aerobics", Description = "Low-impact pool workout.", Price = 0m, AgeMin = 13, AgeMax = 99, PrerequisiteTier = 1 },
-                new ServiceCatalog { ServiceName = "Personal Training", Description = "One-on-one training session.", Price = 45m, AgeMin = 16, AgeMax = 99, PrerequisiteTier = 3 });
+                new ServiceCatalog { ServiceName = "Yoga", Description = "Flexibility and mindfulness class.", Price = 0m, AgeMin = 18, AgeMax = 99, PrerequisiteTier = 1 },
+                new ServiceCatalog { ServiceName = "Spin Class", Description = "High-energy indoor cycling.", Price = 0m, AgeMin = 18, AgeMax = 99, PrerequisiteTier = 2 },
+                new ServiceCatalog { ServiceName = "Strength Training", Description = "Guided weight training session.", Price = 0m, AgeMin = 18, AgeMax = 99, PrerequisiteTier = 2 },
+                new ServiceCatalog { ServiceName = "Pilates", Description = "Core strength and posture class.", Price = 0m, AgeMin = 18, AgeMax = 99, PrerequisiteTier = 1 },
+                new ServiceCatalog { ServiceName = "Water Aerobics", Description = "Low-impact pool workout.", Price = 0m, AgeMin = 18, AgeMax = 99, PrerequisiteTier = 1 },
+                new ServiceCatalog { ServiceName = "Personal Training", Description = "One-on-one training session.", Price = 45m, AgeMin = 18, AgeMax = 99, PrerequisiteTier = 3 });
 
             context.Users.AddRange(
                 new User
@@ -403,9 +409,9 @@ namespace Wellness_Center_Management_System.Data
             var noahId = staffByEmail["noah.patel@example.com"].UserId;
 
             context.ProgramSessions.AddRange(
-                new ProgramSession { ServiceId = services[0].ServiceId, InstructorId = noahId, RoomLocation = "Studio A", StartTime = sessionStart, EndTime = sessionStart.AddHours(1), MaxCapacity = 2, ReservedCount = 2 },
+                new ProgramSession { ServiceId = services[0].ServiceId, InstructorId = noahId, RoomLocation = "Studio A", StartTime = sessionStart, EndTime = sessionStart.AddHours(1), MaxCapacity = 2, ReservedCount = 1 },
                 new ProgramSession { ServiceId = services[1].ServiceId, InstructorId = noahId, RoomLocation = "Studio B", StartTime = sessionStart.AddHours(2), EndTime = sessionStart.AddHours(3), MaxCapacity = 15, ReservedCount = 0 },
-                new ProgramSession { ServiceId = services[2].ServiceId, InstructorId = jamieId, RoomLocation = "Training Floor", StartTime = sessionStart.AddHours(4), EndTime = sessionStart.AddHours(5), MaxCapacity = 20, ReservedCount = 2 },
+                new ProgramSession { ServiceId = services[2].ServiceId, InstructorId = jamieId, RoomLocation = "Training Floor", StartTime = sessionStart.AddHours(4), EndTime = sessionStart.AddHours(5), MaxCapacity = 20, ReservedCount = 1 },
                 new ProgramSession { ServiceId = services[3].ServiceId, InstructorId = noahId, RoomLocation = "Studio A", StartTime = sessionStart.AddDays(1), EndTime = sessionStart.AddDays(1).AddHours(1), MaxCapacity = 12, ReservedCount = 1 },
                 new ProgramSession { ServiceId = services[4].ServiceId, InstructorId = noahId, RoomLocation = "Pool", StartTime = sessionStart.AddDays(1).AddHours(2), EndTime = sessionStart.AddDays(1).AddHours(3), MaxCapacity = 10, ReservedCount = 1 },
                 new ProgramSession { ServiceId = services[5].ServiceId, InstructorId = jamieId, RoomLocation = "Training Floor", StartTime = sessionStart.AddDays(2), EndTime = sessionStart.AddDays(2).AddHours(1), MaxCapacity = 15, ReservedCount = 2 });
@@ -420,20 +426,6 @@ namespace Wellness_Center_Management_System.Data
                 },
                 new Reservation
                 {
-                    MemberId = membersByEmail["blake.smith@example.com"].UserId,
-                    ProgramSessionId = 1,
-                    ReservationDate = now.AddDays(-7),
-                    Status = ReservationStatus.Confirmed
-                },
-                new Reservation
-                {
-                    MemberId = membersByEmail["cameron.lee@example.com"].UserId,
-                    ProgramSessionId = 2,
-                    ReservationDate = now.AddDays(-6),
-                    Status = ReservationStatus.Waitlisted
-                },
-                new Reservation
-                {
                     MemberId = membersByEmail["dakota.miller@example.com"].UserId,
                     ProgramSessionId = 2,
                     ReservationDate = now.AddDays(-6),
@@ -442,13 +434,6 @@ namespace Wellness_Center_Management_System.Data
                 new Reservation
                 {
                     MemberId = membersByEmail["emerson.davis@example.com"].UserId,
-                    ProgramSessionId = 3,
-                    ReservationDate = now.AddDays(-5),
-                    Status = ReservationStatus.Confirmed
-                },
-                new Reservation
-                {
-                    MemberId = membersByEmail["finley.wilson@example.com"].UserId,
                     ProgramSessionId = 3,
                     ReservationDate = now.AddDays(-5),
                     Status = ReservationStatus.Confirmed
@@ -855,6 +840,166 @@ namespace Wellness_Center_Management_System.Data
             SetSeedPasswords(context);
             context.SaveChanges();
             transaction.Commit();
+
+            EnsureReferenceData(context);
+        }
+
+        // Idempotent top-up that runs on every startup, so databases seeded earlier get the newer data too.
+        private static void EnsureReferenceData(WellnessCenterContext context)
+        {
+            EnsureDatesOfBirth(context);
+            EnsureYouthPrograms(context);
+            EnsureYouthConsentsAndRegistrations(context);
+        }
+
+        // Ages are relative to today so the seeded people keep the same age however long the database lives.
+        // Only members with no date of birth are touched, so edits made in the app are never overwritten.
+        private static void EnsureDatesOfBirth(WellnessCenterContext context)
+        {
+            var today = DateTime.Today;
+            DateTime Born(int age, int daysIntoYear) => today.AddYears(-age).AddDays(-daysIntoYear);
+
+            var dates = new Dictionary<string, DateTime>
+            {
+                ["avery.johnson@example.com"] = Born(38, 40),
+                ["blake.smith@example.com"] = Born(15, 120),   // dependent (Johnson household)
+                ["cameron.lee@example.com"] = Born(10, 200),   // dependent (Johnson household)
+                ["dakota.miller@example.com"] = Born(29, 75),
+                ["emerson.davis@example.com"] = Born(41, 150),
+                ["finley.wilson@example.com"] = Born(12, 90),  // dependent (Davis household)
+                ["gray.thompson@example.com"] = Born(7, 300),  // dependent (Davis household)
+                ["harper.moore@example.com"] = Born(33, 20),
+                ["indigo.martin@example.com"] = Born(26, 250),
+                ["jules.anderson@example.com"] = Born(45, 60),
+                ["kai.thomas@example.com"] = Born(52, 180),
+                ["logan.jackson@example.com"] = Born(31, 330),
+                ["morgan.white@example.com"] = Born(24, 110)
+            };
+
+            foreach (var member in context.Members.ToList().Where(m => !AgeHelper.HasDateOfBirth(m.DateOfBirth)))
+            {
+                if (dates.TryGetValue(member.Email, out var dateOfBirth))
+                {
+                    member.DateOfBirth = dateOfBirth;
+                }
+            }
+
+            context.SaveChanges();
+        }
+
+        // Gives the seeded dependents a youth consent on file and a couple of youth-program registrations.
+        private static void EnsureYouthConsentsAndRegistrations(WellnessCenterContext context)
+        {
+            var dependentEmails = new[]
+            {
+                "blake.smith@example.com", "cameron.lee@example.com",
+                "finley.wilson@example.com", "gray.thompson@example.com"
+            };
+            var dependents = context.Members.Where(m => dependentEmails.Contains(m.Email)).ToList();
+            var now = DateTime.UtcNow;
+
+            foreach (var dependent in dependents)
+            {
+                if (context.PolicyConsents.Any(c => c.MemberId == dependent.UserId && c.DocumentType == "Youth Participation Consent"))
+                {
+                    continue;
+                }
+
+                context.PolicyConsents.Add(new PolicyConsent
+                {
+                    MemberId = dependent.UserId,
+                    DocumentType = "Youth Participation Consent",
+                    Version = "2.1",
+                    SignedTimestamp = now.AddDays(-27),
+                    DigitalSignatureToken = $"seed-youth-{Guid.NewGuid():N}"
+                });
+            }
+
+            // Registrations are only added while no dependent holds a youth-program one, so this never piles up on later startups.
+            var dependentIds = dependents.Select(d => d.UserId).ToList();
+            var youthSessionIds = context.ProgramSessions
+                .Where(s => context.ServiceCatalogs.Any(c => c.ServiceId == s.ServiceId && c.AgeMax < ServiceCatalog.AdultAge))
+                .Select(s => s.SessionId)
+                .ToList();
+            if (!context.Reservations.Any(r => dependentIds.Contains(r.MemberId) && youthSessionIds.Contains(r.ProgramSessionId)))
+            {
+                var sessions = context.ProgramSessions
+                    .Where(s => s.StartTime >= DateTime.Now)
+                    .Join(context.ServiceCatalogs.Where(s => s.AgeMax < ServiceCatalog.AdultAge),
+                        s => s.ServiceId, s => s.ServiceId, (s, service) => new { Session = s, service.ServiceName })
+                    .ToList();
+
+                // (dependent email, youth program they attend)
+                var plan = new[]
+                {
+                    (Email: "blake.smith@example.com", Program: "Teen Fitness Basics"),
+                    (Email: "cameron.lee@example.com", Program: "Kids Swim Lessons"),
+                    (Email: "finley.wilson@example.com", Program: "Junior Yoga")
+                };
+
+                foreach (var (email, program) in plan)
+                {
+                    var dependent = dependents.FirstOrDefault(d => d.Email == email);
+                    var match = sessions.FirstOrDefault(s => s.ServiceName == program);
+                    if (dependent is null || match is null || !match.Session.CheckCapacity())
+                    {
+                        continue;
+                    }
+
+                    context.Reservations.Add(new Reservation
+                    {
+                        MemberId = dependent.UserId,
+                        ProgramSessionId = match.Session.SessionId,
+                        ReservationDate = now.AddDays(-1),
+                        Status = ReservationStatus.Confirmed
+                    });
+                    match.Session.ReservedCount++;
+                }
+            }
+
+            context.SaveChanges();
+        }
+
+        // Idempotent: makes the seeded classes adult-only (18+) and adds youth programs with upcoming sessions if there are none.
+        private static void EnsureYouthPrograms(WellnessCenterContext context)
+        {
+            var adultNames = new[] { "Yoga", "Spin Class", "Strength Training", "Pilates", "Water Aerobics", "Personal Training" };
+            foreach (var service in context.ServiceCatalogs.Where(s => adultNames.Contains(s.ServiceName) && s.AgeMin < ServiceCatalog.AdultAge && s.AgeMax >= ServiceCatalog.AdultAge))
+            {
+                service.AgeMin = ServiceCatalog.AdultAge;
+            }
+
+            if (!context.ServiceCatalogs.Any(s => s.AgeMax < ServiceCatalog.AdultAge))
+            {
+                var youthServices = new[]
+                {
+                    new ServiceCatalog { ServiceName = "Kids Swim Lessons", Description = "Water safety and beginner swim skills.", Price = 0m, AgeMin = 5, AgeMax = 12, PrerequisiteTier = 1 },
+                    new ServiceCatalog { ServiceName = "Junior Yoga", Description = "Fun, gentle yoga for kids.", Price = 0m, AgeMin = 6, AgeMax = 12, PrerequisiteTier = 1 },
+                    new ServiceCatalog { ServiceName = "Teen Fitness Basics", Description = "Supervised intro to strength and conditioning.", Price = 0m, AgeMin = 13, AgeMax = 17, PrerequisiteTier = 1 },
+                    new ServiceCatalog { ServiceName = "Youth Basketball Skills", Description = "Drills and friendly scrimmages.", Price = 0m, AgeMin = 8, AgeMax = 17, PrerequisiteTier = 1 }
+                };
+                context.ServiceCatalogs.AddRange(youthServices);
+                context.SaveChanges();
+
+                // Sessions need an instructor; skip them if no staff exist yet.
+                var instructorId = context.Staff
+                    .Where(s => s.Role.Contains("Instructor") || s.Role.Contains("Trainer"))
+                    .OrderBy(s => s.UserId)
+                    .Select(s => (int?)s.UserId)
+                    .FirstOrDefault();
+                if (instructorId is int instructor)
+                {
+                    var start = DateTime.Now.AddHours(1);
+                    start = new DateTime(start.Year, start.Month, start.Day, start.Hour, 0, 0);
+                    context.ProgramSessions.AddRange(
+                        new ProgramSession { ServiceId = youthServices[0].ServiceId, InstructorId = instructor, RoomLocation = "Pool", StartTime = start.AddDays(1).AddHours(4), EndTime = start.AddDays(1).AddHours(5), MaxCapacity = 8, ReservedCount = 0 },
+                        new ProgramSession { ServiceId = youthServices[1].ServiceId, InstructorId = instructor, RoomLocation = "Studio B", StartTime = start.AddDays(2).AddHours(3), EndTime = start.AddDays(2).AddHours(4), MaxCapacity = 12, ReservedCount = 0 },
+                        new ProgramSession { ServiceId = youthServices[2].ServiceId, InstructorId = instructor, RoomLocation = "Training Floor", StartTime = start.AddDays(3), EndTime = start.AddDays(3).AddHours(1), MaxCapacity = 10, ReservedCount = 0 },
+                        new ProgramSession { ServiceId = youthServices[3].ServiceId, InstructorId = instructor, RoomLocation = "Gym", StartTime = start.AddDays(3).AddHours(3), EndTime = start.AddDays(3).AddHours(4), MaxCapacity = 16, ReservedCount = 0 });
+                }
+            }
+
+            context.SaveChanges();
         }
 
         // Development-only password shared by every seeded account.
