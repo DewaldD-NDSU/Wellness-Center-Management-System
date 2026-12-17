@@ -1,0 +1,195 @@
+﻿@page "/guest-registration"
+@rendermode InteractiveServer
+
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+
+<PageTitle>Guest Day Pass Registration</PageTitle>
+
+<div class="container mt-4">
+    <h2>Guest Day Pass Registration</h2>
+    <p>Register for a day at the Wellness Center.</p>
+
+    <div class="card p-4 mb-4">
+        <h4>Day Pass Price: $10.00</h4>
+
+        @if (savedPass is null)
+        {
+            <EditForm Model="@guest" OnValidSubmit="RegisterGuest">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+
+                <div class="mb-3">
+                    <label class="form-label">Full Name</label>
+                    <InputText class="form-control"
+                               @bind-Value="guest.GuestName" />
+                    <ValidationMessage For="@(() => guest.GuestName)" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Email</label>
+                    <InputText class="form-control"
+                               @bind-Value="guest.Email" />
+                    <ValidationMessage For="@(() => guest.Email)" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Phone Number</label>
+                    <InputText class="form-control"
+                               @bind-Value="guest.Phone" />
+                    <ValidationMessage For="@(() => guest.Phone)" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Visit Date</label>
+                    <InputDate class="form-control"
+                               @bind-Value="guest.VisitDate"
+                               min="@DateTime.Today.ToString("yyyy-MM-dd")"
+                               Type="InputDateType.Date" />
+                </div>
+
+                <hr />
+
+                <h5>Waiver Acknowledgment</h5>
+                <p>
+                    By registering, you acknowledge that you have reviewed
+                    and agree to the Wellness Center's policies and waiver.
+                </p>
+
+                <div class="form-check mb-3">
+                    <input class="form-check-input"
+                           type="checkbox"
+                           id="waiver"
+                           @bind="waiverAccepted" />
+
+                    <label class="form-check-label" for="waiver">
+                        I acknowledge and agree to the waiver.
+                    </label>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Type Your Full Name as Acknowledgment</label>
+                    <InputText class="form-control"
+                               @bind-Value="signatureName" />
+                </div>
+
+                <hr />
+
+                <h5>Payment Summary</h5>
+                <p>Guest Day Pass: $10.00</p>
+                <p>Payment Status: Pending</p>
+                <p class="text-muted">
+                </p>
+
+                <button type="submit"
+                        class="btn btn-primary"
+                        disabled="@isSaving">
+                    @(isSaving ? "Registering..." : "Register Guest")
+                </button>
+            </EditForm>
+        }
+        else
+        {
+            <div class="alert alert-success">
+                <h4>Registration Successful!</h4>
+                <p>Your guest registration has been saved.</p>
+                <p><strong>Name:</strong> @savedPass.GuestName</p>
+                <p><strong>Visit Date:</strong> @savedPass.VisitDate.ToString("MMMM dd, yyyy")</p>
+                <p><strong>Pass Code:</strong> @savedPass.PassCode</p>
+                <p><strong>Pass Status:</strong> @savedPass.PassStatus</p>
+                <p><strong>Payment Status:</strong> @savedPass.PaymentStatus</p>
+                <p><strong>Amount Due:</strong> $@savedPass.Amount.ToString("F2")</p>
+                <p class="text-muted">
+                    Your pass is not active until payment is completed.
+                </p>
+            </div>
+        }
+
+        @if (!string.IsNullOrEmpty(message))
+        {
+            <div class="alert alert-danger mt-3">
+                @message
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private GuestDayPass guest = new()
+    {
+        VisitDate = DateTime.Today,
+        Amount = 10.00m
+    };
+
+    private bool waiverAccepted;
+    private string signatureName = string.Empty;
+    private bool isSaving;
+
+    private GuestDayPass? savedPass;
+    private string message = string.Empty;
+
+    private async Task RegisterGuest()
+    {
+        message = string.Empty;
+
+        if (guest.VisitDate.Date < DateTime.Today)
+        {
+            message = "Please select today or a future visit date.";
+            return;
+        }
+
+        if (!waiverAccepted)
+        {
+            message = "You must acknowledge the waiver before registering.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(signatureName) ||
+            !string.Equals(
+                signatureName.Trim(),
+                guest.GuestName.Trim(),
+                StringComparison.OrdinalIgnoreCase))
+        {
+            message = "Please type your full name to match the guest name.";
+            return;
+        }
+
+        isSaving = true;
+
+        try
+        {
+            guest.Amount = 10.00m;
+            guest.PaymentStatus = BillingPaymentStatus.Pending;
+            guest.PassStatus = GuestDayPassStatus.Pending;
+
+            guest.WaiverDocumentType = "Guest Day Pass Waiver";
+            guest.WaiverVersion = "1.0";
+
+            // Records the typed-name acknowledgment.
+            // This is not cryptographic signature verification.
+            guest.RecordWaiverSignature(
+                $"Typed-name acknowledgment: {signatureName.Trim()}");
+
+            await using var db =
+                await DbFactory.CreateDbContextAsync();
+
+            db.GuestDayPasses.Add(guest);
+
+            await db.SaveChangesAsync();
+
+            savedPass = guest;
+        }
+        catch (Exception ex)
+        {
+            message = $"Registration failed: {ex.Message}";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+}

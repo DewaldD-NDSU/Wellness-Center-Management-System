@@ -28,6 +28,8 @@ namespace Wellness_Center_Management_System.Data
         public DbSet<TrainerAppointment> TrainerAppointments { get; set; }
         public DbSet<TrainerAvailability> TrainerAvailabilities { get; set; }
 
+        public DbSet<GuestDayPass> GuestDayPasses { get; set; }
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);

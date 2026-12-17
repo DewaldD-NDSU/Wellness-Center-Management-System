@@ -91,6 +91,68 @@ namespace Wellness_Center_Management_System.Migrations
                     b.ToTable("BillingRecords");
                 });
 
+            modelBuilder.Entity("Wellness_Center_Management_System.Models.GuestDayPass", b =>
+                {
+                    b.Property<int>("GuestDayPassId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("GuestDayPassId"));
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("decimal(18, 2)");
+
+                    b.Property<string>("DigitalSignatureToken")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.Property<string>("GuestName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("PassCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<int>("PassStatus")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PaymentStatus")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime>("VisitDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("WaiverDocumentType")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<bool>("WaiverSigned")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("WaiverSignedTimestamp")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("WaiverVersion")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.HasKey("GuestDayPassId");
+
+                    b.ToTable("GuestDayPasses");
+                });
+
             modelBuilder.Entity("Wellness_Center_Management_System.Models.Household", b =>
                 {
                     b.Property<int>("HouseholdId")
