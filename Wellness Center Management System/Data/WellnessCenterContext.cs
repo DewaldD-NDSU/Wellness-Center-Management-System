@@ -47,6 +47,8 @@ namespace Wellness_Center_Management_System.Data
         public DbSet<FacilityClosure> FacilityClosures { get; set; }
         public DbSet<Amenity> Amenities { get; set; }
         public DbSet<FacilityCheckIn> FacilityCheckIns { get; set; }
+        public DbSet<StaffCertification> StaffCertifications { get; set; }
+        public DbSet<RoleRequirement> RoleRequirements { get; set; }
 
         // The audit trail is append-only. Anything that tries to change or remove a row is stopped here, whatever page or service it came from.
         private void GuardAuditTrail()
@@ -100,6 +102,18 @@ namespace Wellness_Center_Management_System.Data
             modelBuilder.Entity<FacilityCheckIn>().HasIndex(c => c.Timestamp);
             modelBuilder.Entity<FacilityCheckIn>().HasIndex(c => new { c.UserId, c.Timestamp });
             modelBuilder.Entity<FacilityCheckIn>().HasIndex(c => new { c.GuestDayPassId, c.Timestamp });
+
+            // Cancelled sessions stay in the table for the record, but every query (booking, conflicts, reports) skips them unless it
+            // asks otherwise with IgnoreQueryFilters.
+            modelBuilder.Entity<ProgramSession>().HasQueryFilter(s => !s.IsCancelled);
+            modelBuilder.Entity<ProgramSession>().HasIndex(s => s.StartTime);
+            modelBuilder.Entity<ProgramSession>().HasIndex(s => new { s.InstructorId, s.StartTime });
+
+            // Shifts are read by person and time; a certification is listed once per person and a requirement once per role.
+            modelBuilder.Entity<StaffSchedule>().HasIndex(s => new { s.StaffId, s.ShiftStart });
+            modelBuilder.Entity<StaffSchedule>().HasIndex(s => s.ShiftStart);
+            modelBuilder.Entity<StaffCertification>().HasIndex(c => new { c.StaffId, c.Name }).IsUnique();
+            modelBuilder.Entity<RoleRequirement>().HasIndex(r => new { r.Role, r.Certification }).IsUnique();
 
             modelBuilder.Entity<MembershipPlan>().Property(p => p.Price).HasPrecision(18, 2);
             modelBuilder.Entity<ServiceCatalog>().Property(s => s.Price).HasPrecision(18, 2);

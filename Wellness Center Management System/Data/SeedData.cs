@@ -838,6 +838,112 @@ namespace Wellness_Center_Management_System.Data
             EnsurePolicies(context);
             EnsureFacilitySettings(context);
             EnsureCheckInData(context);
+            EnsureScheduling(context);
+        }
+
+        // Instructor qualifications for the programs, shift requirements for each role, a few certifications (one expired) and a
+        // week of shifts that includes a person on leave and an overlap, so the schedule pages have something to flag.
+        // Each part only fills what is missing, so edits made in the app are never overwritten.
+        private static void EnsureScheduling(WellnessCenterContext context)
+        {
+            var qualifications = new Dictionary<string, string>
+            {
+                ["Yoga"] = "Group Fitness",
+                ["Spin Class"] = "Group Fitness",
+                ["Strength Training"] = "Personal Trainer",
+                ["Pilates"] = "Group Fitness",
+                ["Water Aerobics"] = "Group Fitness, CPR",
+                ["Personal Training"] = "Personal Trainer",
+                ["Kids Swim Lessons"] = "CPR",
+                ["Junior Yoga"] = "CPR",
+                ["Teen Fitness Basics"] = "CPR",
+                ["Youth Basketball Skills"] = "CPR"
+            };
+            foreach (var program in context.ServiceCatalogs.Where(s => s.ProviderQualifications == null || s.ProviderQualifications == "").ToList())
+            {
+                if (qualifications.TryGetValue(program.ServiceName, out var required))
+                {
+                    program.ProviderQualifications = required;
+                }
+            }
+
+            if (!context.RoleRequirements.Any())
+            {
+                context.RoleRequirements.AddRange(
+                    new RoleRequirement { Role = "Personal Trainer", Certification = "Personal Trainer" },
+                    new RoleRequirement { Role = "Strength Trainer", Certification = "Strength" },
+                    new RoleRequirement { Role = "Fitness Instructor", Certification = "Group Fitness" },
+                    new RoleRequirement { Role = "Fitness Instructor", Certification = "CPR" },
+                    new RoleRequirement { Role = "Youth Instructor", Certification = "CPR" },
+                    new RoleRequirement { Role = "Front Desk Associate", Certification = "First Aid" },
+                    new RoleRequirement { Role = "Maintenance Technician", Certification = "Maintenance" });
+            }
+
+            var staff = context.Staff.ToDictionary(s => s.Email);
+            var today = DateTime.Today;
+
+            if (!context.StaffCertifications.Any())
+            {
+                if (staff.TryGetValue("jamie.rivera@example.com", out var jamie))
+                {
+                    context.StaffCertifications.Add(new StaffCertification { StaffId = jamie.UserId, Name = "CPR/AED", IssuedOn = today.AddMonths(-3), ExpiresOn = today.AddMonths(21) });
+                }
+
+                if (staff.TryGetValue("noah.patel@example.com", out var noah))
+                {
+                    // Lapsed, so Noah's shifts and his Water Aerobics class show a qualification warning.
+                    context.StaffCertifications.Add(new StaffCertification { StaffId = noah.UserId, Name = "CPR/AED", IssuedOn = today.AddYears(-2).AddDays(-20), ExpiresOn = today.AddDays(-20) });
+                }
+
+                if (staff.TryGetValue("riley.chen@example.com", out var riley))
+                {
+                    context.StaffCertifications.Add(new StaffCertification { StaffId = riley.UserId, Name = "CPR/AED", IssuedOn = today.AddMonths(-1), ExpiresOn = today.AddMonths(23) });
+                }
+            }
+
+            context.SaveChanges();
+
+            // Shifts are only added while there are no dated shifts at all, so removing them later sticks.
+            var hasDatedShifts = context.StaffSchedules.Any(s => s.ShiftEnd > s.ShiftStart);
+            if (hasDatedShifts)
+            {
+                return;
+            }
+
+            foreach (var legacy in context.StaffSchedules.ToList())
+            {
+                var start = today.AddDays(1).AddHours(legacy.AssignedRole == "Maintenance Technician" ? 7 : 8);
+                legacy.ShiftStart = start;
+                legacy.ShiftEnd = start.AddHours(8);
+            }
+
+            void AddShift(string email, string role, string zone, int day, int startHour, int hours, string? notes = null)
+            {
+                if (!staff.TryGetValue(email, out var person))
+                {
+                    return;
+                }
+
+                var start = today.AddDays(day).AddHours(startHour);
+                context.StaffSchedules.Add(new StaffSchedule
+                {
+                    StaffId = person.UserId, AssignedRole = role, LocationZone = zone,
+                    ShiftStart = start, ShiftEnd = start.AddHours(hours), Notes = notes
+                });
+            }
+
+            foreach (var day in new[] { 2, 3 })
+            {
+                AddShift("jamie.rivera@example.com", "Personal Trainer", "Training Floor", day, 9, 8);
+                AddShift("noah.patel@example.com", "Fitness Instructor", "Studio A", day, 8, 8);
+            }
+
+            AddShift("riley.chen@example.com", "Strength Trainer", "Training Floor", 1, 7, 8);
+            AddShift("riley.chen@example.com", "Strength Trainer", "Training Floor", 2, 7, 8);
+            AddShift("parker.nguyen@example.com", "Maintenance Technician", "Facility Operations", 2, 9, 4);
+            AddShift("parker.nguyen@example.com", "Maintenance Technician", "Pool", 2, 12, 4, "Seeded overlap to show conflict detection.");
+
+            context.SaveChanges();
         }
 
         // Key fobs for the seeded members, a few guest passes (paid, unpaid after a declined card, expired) and some entry history,

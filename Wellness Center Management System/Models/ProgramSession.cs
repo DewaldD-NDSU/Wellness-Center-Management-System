@@ -31,6 +31,15 @@ namespace Wellness_Center_Management_System.Models
         [Range(0, 1000)]
         public int ReservedCount { get; set; }
 
+        // A cancelled session is kept for the record but hidden from every normal query (see the filter in the context).
+        public bool IsCancelled { get; set; }
+
+        [StringLength(300)]
+        public string? CancellationReason { get; set; }
+
+        // UTC, like every other stored time.
+        public DateTime? CancelledAt { get; set; }
+
         // In-memory only: a private field, so EF does not persist it.
         Dictionary<int, User> Roster = new Dictionary<int, User>();
 

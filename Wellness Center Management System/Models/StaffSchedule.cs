@@ -3,82 +3,66 @@ using Wellness_Center_Management_System.Models.Interfaces;
 
 namespace Wellness_Center_Management_System.Models
 {
-    public class StaffSchedule : IStaffSchedule
-    {
-        [Key]
-        public int ScheduleId { get; set; }
+	// One shift for one staff member. Times are local, like class sessions. Conflict and certification checks need the
+	// database, so they live in StaffScheduleService; the methods here only change this shift.
+	public class StaffSchedule : IStaffSchedule
+	{
+		[Key]
+		public int ScheduleId { get; set; }
 
-        [Range(1, int.MaxValue)]
-        public int StaffId { get; set; }
+		[Range(1, int.MaxValue)]
+		public int StaffId { get; set; }
 
-        [Required]
-        [StringLength(50, MinimumLength = 2)]
-        public string AssignedRole { get; set; } = string.Empty;
+		[Required]
+		[StringLength(50, MinimumLength = 2)]
+		public string AssignedRole { get; set; } = string.Empty;
 
-        [Required]
-        [StringLength(100, MinimumLength = 2)]
-        public string LocationZone { get; set; } = string.Empty;
+		[Required]
+		[StringLength(100, MinimumLength = 2)]
+		public string LocationZone { get; set; } = string.Empty;
 
-        public readonly record struct DateRange(
-            DateTime ShiftStart,
-            DateTime ShiftEnd
-        );
+		public DateTime ShiftStart { get; set; }
 
-        // In-memory only (a private field, not persisted by EF); the saved data is just StaffId, AssignedRole and LocationZone.
-        // A named type (rather than an anonymous object) so entries can be read back with their real types.
-        private readonly record struct ShiftAssignment(int StaffId, string AssignedRole, string LocationZone);
+		public DateTime ShiftEnd { get; set; }
 
-        Dictionary<DateRange, List<ShiftAssignment>> Schedule = new Dictionary<DateRange, List<ShiftAssignment>>();
+		[StringLength(200)]
+		public string? Notes { get; set; }
 
+		public bool HasTimes => ShiftEnd > ShiftStart;
 
-        //Create a shift for a staff member with the specified role and location zone.
-        public void AssignShift(int staffId, DateTime shiftStart, DateTime shiftEnd, string assignedRole, string locationZone)
-        {
-            var dateRange = new DateRange(shiftStart, shiftEnd);
-            if (!Schedule.ContainsKey(dateRange))
-            {
-                Schedule[dateRange] = new List<ShiftAssignment>();
-            }
-            Schedule[dateRange].Add(new ShiftAssignment(staffId, assignedRole, locationZone));
-        }
+		public readonly record struct DateRange(
+			DateTime ShiftStart,
+			DateTime ShiftEnd
+		);
 
-        // Moves the shift currently stored under `key` to the new shiftStart/shiftEnd, provided the staff member is assigned to it.
-        public void UpdateAvailability(int staffId, DateTime shiftStart, DateTime shiftEnd, DateRange key)
-        {
-            var dateRange = new DateRange(shiftStart, shiftEnd);
+		public void AssignShift(int staffId, DateTime shiftStart, DateTime shiftEnd, string assignedRole, string locationZone)
+		{
+			StaffId = staffId;
+			ShiftStart = shiftStart;
+			ShiftEnd = shiftEnd;
+			AssignedRole = assignedRole;
+			LocationZone = locationZone;
+		}
 
-            if (!Schedule.TryGetValue(key, out var assignments))
-            {
-                throw new KeyNotFoundException("Shift not found for the specified date range.");
-            }
+		// Moves this shift to the new times, provided it is the shift currently held under `key` for that staff member.
+		public void UpdateAvailability(int staffId, DateTime shiftStart, DateTime shiftEnd, DateRange key)
+		{
+			if (StaffId != staffId || ShiftStart != key.ShiftStart || ShiftEnd != key.ShiftEnd)
+			{
+				throw new KeyNotFoundException("Shift not found for the specified staff member and date range.");
+			}
 
-            if (!assignments.Any(a => a.StaffId == staffId))
-            {
-                throw new KeyNotFoundException("Staff member not found in the specified shift.");
-            }
+			ShiftStart = shiftStart;
+			ShiftEnd = shiftEnd;
+		}
 
-            if (!key.Equals(dateRange))
-            {
-                if (Schedule.TryGetValue(dateRange, out var existing))
-                {
-                    existing.AddRange(assignments);
-                }
-                else
-                {
-                    Schedule[dateRange] = assignments;
-                }
-                Schedule.Remove(key);
-            }
-        }
+		// Both checks need other rows, so StaffScheduleService does them.
+		public void VerifyCertifications()
+		{
+		}
 
-        public void VerifyCertifications()
-        {
-            // Apply logic to verify that the staff member has the necessary certifications for their assigned role.
-        }
-
-        public void DetectConflicts()
-        {
-            // Apply logic to detect scheduling conflicts for staff members, such as overlapping shifts or double bookings.
-        }
-    }
+		public void DetectConflicts()
+		{
+		}
+	}
 }

@@ -1,0 +1,486 @@
+@page "/schedule-manager"
+@attribute [Authorize(Policy = Permissions.ManageSchedules)]
+
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+@using Wellness_Center_Management_System.Services.Payments
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IPaymentGateway Gateway
+
+<PageTitle>Class Schedule Manager</PageTitle>
+
+<div class="container mt-4">
+	<h1>Class &amp; Program Schedule</h1>
+	<p>Create programs, schedule their sessions, and change or cancel them. Clashes with another class, a trainer appointment, a closed room or facility hours are rejected. Members who are registered are notified of any change.</p>
+
+	@if (!string.IsNullOrEmpty(message))
+	{
+		<div class="alert @(messageOk ? "alert-success" : "alert-danger")">@message</div>
+	}
+
+	@if (warnings.Count > 0)
+	{
+		<div class="alert alert-warning">
+			<strong>Warnings</strong>
+			<ul class="mb-0">
+				@foreach (var warning in warnings)
+				{
+					<li>@warning</li>
+				}
+			</ul>
+		</div>
+	}
+
+	@if (isLoading)
+	{
+		<p>Loading...</p>
+	}
+	else
+	{
+		<div class="d-flex flex-wrap gap-2 mb-3">
+			<button class="btn btn-primary" @onclick="ShowNewSession">+ Schedule a session</button>
+			<button class="btn btn-outline-primary" @onclick="ShowNewProgram">+ New program</button>
+			<a class="btn btn-outline-secondary" href="staff-schedule">Staff shifts</a>
+		</div>
+
+		@if (showSessionForm)
+		{
+			<div class="card mb-4">
+				<div class="card-body">
+					<h4>@(editingSessionId is null ? "Schedule a session" : "Change session")</h4>
+					<div class="row g-3">
+						<div class="col-md-4">
+							<label class="form-label" for="sProgram">Program</label>
+							<select id="sProgram" class="form-select" @bind="sProgramId" disabled="@(editingSessionId is not null)">
+								<option value="0">Choose...</option>
+								@foreach (var program in programs)
+								{
+									<option value="@program.ServiceId">@program.ServiceName@(program.IsAvailable ? "" : " (unavailable)")</option>
+								}
+							</select>
+						</div>
+						<div class="col-md-4">
+							<label class="form-label" for="sInstructor">Instructor</label>
+							<select id="sInstructor" class="form-select" @bind="sInstructorId">
+								<option value="0">Choose...</option>
+								@foreach (var instructor in instructors)
+								{
+									<option value="@instructor.StaffId">@instructor.Name (@instructor.Role)</option>
+								}
+							</select>
+						</div>
+						<div class="col-md-4">
+							<label class="form-label" for="sRoom">Location</label>
+							<input id="sRoom" class="form-control" list="rooms" maxlength="100" @bind="sRoom" />
+							<datalist id="rooms">
+								@foreach (var room in rooms)
+								{
+									<option value="@room"></option>
+								}
+							</datalist>
+						</div>
+						<div class="col-md-4">
+							<label class="form-label" for="sStart">Starts</label>
+							<input id="sStart" type="datetime-local" class="form-control" @bind="sStart" @bind:format="yyyy-MM-ddTHH:mm" />
+						</div>
+						<div class="col-md-4">
+							<label class="form-label" for="sMinutes">Length (minutes)</label>
+							<input id="sMinutes" type="number" min="15" max="480" step="5" class="form-control" @bind="sMinutes" />
+						</div>
+						<div class="col-md-4">
+							<label class="form-label" for="sCapacity">Capacity</label>
+							<input id="sCapacity" type="number" min="1" max="1000" class="form-control" @bind="sCapacity" />
+						</div>
+					</div>
+
+					@if (!string.IsNullOrEmpty(previewMessage))
+					{
+						<div class="alert @(previewOk ? "alert-success" : "alert-danger") mt-3 mb-0">@previewMessage</div>
+					}
+
+					<div class="mt-3 d-flex gap-2">
+						<button class="btn btn-primary" @onclick="SaveSession">@(editingSessionId is null ? "Schedule" : "Save changes")</button>
+						<button class="btn btn-outline-secondary" @onclick="PreviewSession">Check for conflicts</button>
+						<button class="btn btn-link" @onclick="CloseForms">Cancel</button>
+					</div>
+				</div>
+			</div>
+		}
+
+		@if (showProgramForm)
+		{
+			<div class="card mb-4">
+				<div class="card-body">
+					<h4>@(editingProgramId is null ? "New program" : "Edit program")</h4>
+					<div class="row g-3">
+						<div class="col-md-6">
+							<label class="form-label" for="pName">Name</label>
+							<input id="pName" class="form-control" maxlength="100" @bind="pName" />
+						</div>
+						<div class="col-md-6">
+							<label class="form-label" for="pQual">Instructor qualifications (comma separated)</label>
+							<input id="pQual" class="form-control" maxlength="500" placeholder="e.g. Group Fitness, CPR" @bind="pQual" />
+						</div>
+						<div class="col-12">
+							<label class="form-label" for="pDesc">Description</label>
+							<textarea id="pDesc" class="form-control" maxlength="500" @bind="pDesc"></textarea>
+						</div>
+						<div class="col-md-2">
+							<label class="form-label" for="pAgeMin">Min age</label>
+							<input id="pAgeMin" type="number" min="0" max="120" class="form-control" @bind="pAgeMin" />
+						</div>
+						<div class="col-md-2">
+							<label class="form-label" for="pAgeMax">Max age</label>
+							<input id="pAgeMax" type="number" min="0" max="120" class="form-control" @bind="pAgeMax" />
+						</div>
+						<div class="col-md-3">
+							<label class="form-label" for="pTier">Membership tier required</label>
+							<input id="pTier" type="number" min="0" class="form-control" @bind="pTier" />
+						</div>
+						<div class="col-md-3">
+							<label class="form-label" for="pPrice">Price</label>
+							<input id="pPrice" type="number" min="0" step="0.01" class="form-control" @bind="pPrice" disabled="@(editingProgramId is not null)" />
+							@if (editingProgramId is not null)
+							{
+								<div class="form-text">Prices are changed on the Services page.</div>
+							}
+						</div>
+						<div class="col-md-2 d-flex align-items-end">
+							<div class="form-check">
+								<input id="pAvail" type="checkbox" class="form-check-input" @bind="pAvailable" />
+								<label class="form-check-label" for="pAvail">Available</label>
+							</div>
+						</div>
+					</div>
+					<div class="mt-3 d-flex gap-2">
+						<button class="btn btn-primary" @onclick="SaveProgram">@(editingProgramId is null ? "Create program" : "Save program")</button>
+						<button class="btn btn-link" @onclick="CloseForms">Cancel</button>
+					</div>
+				</div>
+			</div>
+		}
+
+		@if (cancelSessionId is not null)
+		{
+			<div class="card border-danger mb-4">
+				<div class="card-body">
+					<h4>Cancel @cancelLabel</h4>
+					<p>Everyone registered or on the waitlist is notified and their registration is cancelled. Paid fees are refunded.</p>
+					<label class="form-label" for="cancelReason">Reason (sent to members)</label>
+					<input id="cancelReason" class="form-control" maxlength="300" @bind="cancelReason" />
+					<div class="mt-3 d-flex gap-2">
+						<button class="btn btn-danger" disabled="@isBusy" @onclick="ConfirmCancel">@(isBusy ? "Cancelling..." : "Cancel the session")</button>
+						<button class="btn btn-link" @onclick="CloseForms">Keep it</button>
+					</div>
+				</div>
+			</div>
+		}
+
+		<h3>Sessions</h3>
+		<div class="form-check mb-2">
+			<input id="showCancelled" type="checkbox" class="form-check-input" @bind="showCancelled" @bind:after="LoadAsync" />
+			<label class="form-check-label" for="showCancelled">Show cancelled sessions</label>
+		</div>
+
+		@if (sessions.Count == 0)
+		{
+			<p>No sessions are scheduled.</p>
+		}
+		else
+		{
+			<div class="table-responsive">
+				<table class="table align-middle">
+					<thead>
+						<tr>
+							<th>Program</th>
+							<th>When</th>
+							<th>Location</th>
+							<th>Instructor</th>
+							<th>Registered</th>
+							<th>Actions</th>
+						</tr>
+					</thead>
+					<tbody>
+						@foreach (var row in sessions)
+						{
+							<tr class="@(row.Session.IsCancelled ? "text-muted" : "")">
+								<td>
+									@row.ProgramName
+									@if (row.Session.IsCancelled)
+									{
+										<span class="badge bg-secondary">Cancelled</span>
+										<div class="small">@row.Session.CancellationReason</div>
+									}
+									@foreach (var warning in row.Warnings)
+									{
+										<div class="small text-warning-emphasis">⚠ @warning</div>
+									}
+								</td>
+								<td>@row.Session.StartTime.ToString("ddd, MMM d") <br />@row.Session.StartTime.ToString("h:mm tt") – @row.Session.EndTime.ToString("h:mm tt")</td>
+								<td>@row.Session.RoomLocation</td>
+								<td>@row.InstructorName</td>
+								<td>@row.Confirmed / @row.Session.MaxCapacity@(row.Waitlisted > 0 ? $" (+{row.Waitlisted} waiting)" : "")</td>
+								<td>
+									@if (!row.Session.IsCancelled && row.Session.StartTime > DateTime.Now)
+									{
+										<button class="btn btn-sm btn-outline-primary me-1" @onclick="() => EditSession(row)">Edit</button>
+										<button class="btn btn-sm btn-outline-danger" @onclick="() => StartCancel(row)">Cancel</button>
+									}
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+
+		<h3 class="mt-4">Programs</h3>
+		<div class="table-responsive">
+			<table class="table align-middle">
+				<thead>
+					<tr>
+						<th>Program</th>
+						<th>Ages</th>
+						<th>Tier</th>
+						<th>Instructor qualifications</th>
+						<th>Status</th>
+						<th></th>
+					</tr>
+				</thead>
+				<tbody>
+					@foreach (var program in programs)
+					{
+						<tr>
+							<td>@program.ServiceName<div class="small text-muted">@program.Description</div></td>
+							<td>@program.AgeMin–@program.AgeMax</td>
+							<td>@program.PrerequisiteTier</td>
+							<td>@(program.ProviderQualifications ?? "None")</td>
+							<td>@(program.IsAvailable ? "Available" : "Unavailable")</td>
+							<td><button class="btn btn-sm btn-outline-primary" @onclick="() => EditProgram(program)">Edit</button></td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	}
+</div>
+
+@code {
+	private bool isLoading = true;
+	private bool isBusy;
+	private int userId;
+	private string? message;
+	private bool messageOk;
+	private List<string> warnings = new();
+
+	private List<ServiceCatalog> programs = new();
+	private List<InstructorOption> instructors = new();
+	private List<string> rooms = new();
+	private List<SessionRow> sessions = new();
+	private bool showCancelled;
+
+	private bool showSessionForm;
+	private int? editingSessionId;
+	private int sProgramId;
+	private int sInstructorId;
+	private string sRoom = string.Empty;
+	private DateTime sStart = DateTime.Today.AddDays(1).AddHours(9);
+	private int sMinutes = 60;
+	private int sCapacity = 15;
+	private string? previewMessage;
+	private bool previewOk;
+
+	private bool showProgramForm;
+	private int? editingProgramId;
+	private string pName = string.Empty;
+	private string pDesc = string.Empty;
+	private string pQual = string.Empty;
+	private decimal pPrice;
+	private int pAgeMin = 18;
+	private int pAgeMax = 99;
+	private int pTier = 1;
+	private bool pAvailable = true;
+
+	private int? cancelSessionId;
+	private string cancelLabel = string.Empty;
+	private string cancelReason = string.Empty;
+
+	protected override async Task OnInitializedAsync()
+	{
+		var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		int.TryParse(state.User.FindFirstValue(ClaimTypes.NameIdentifier), out userId);
+		await LoadAsync();
+	}
+
+	private async Task LoadAsync()
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		programs = await db.ServiceCatalogs.AsNoTracking().OrderBy(s => s.ServiceName).ToListAsync();
+		instructors = await ScheduleService.GetInstructorsAsync(db);
+		rooms = await ScheduleService.GetRoomsAsync(db);
+		sessions = await ScheduleService.GetSessionsAsync(db, DateTime.Today, null, showCancelled);
+		isLoading = false;
+	}
+
+	private void Report(bool ok, string text, IReadOnlyList<string>? extra = null)
+	{
+		messageOk = ok;
+		message = text;
+		warnings = extra?.ToList() ?? new List<string>();
+	}
+
+	private void CloseForms()
+	{
+		showSessionForm = false;
+		showProgramForm = false;
+		cancelSessionId = null;
+		previewMessage = null;
+	}
+
+	// ---- Sessions ----
+
+	private void ShowNewSession()
+	{
+		CloseForms();
+		editingSessionId = null;
+		sProgramId = 0;
+		sInstructorId = 0;
+		sRoom = string.Empty;
+		sStart = DateTime.Today.AddDays(1).AddHours(9);
+		sMinutes = 60;
+		sCapacity = 15;
+		message = null;
+		showSessionForm = true;
+	}
+
+	private void EditSession(SessionRow row)
+	{
+		CloseForms();
+		editingSessionId = row.Session.SessionId;
+		sProgramId = row.Session.ServiceId;
+		sInstructorId = row.Session.InstructorId;
+		sRoom = row.Session.RoomLocation;
+		sStart = row.Session.StartTime;
+		sMinutes = (int)(row.Session.EndTime - row.Session.StartTime).TotalMinutes;
+		sCapacity = row.Session.MaxCapacity;
+		message = null;
+		showSessionForm = true;
+	}
+
+	private SessionInput BuildSessionInput() =>
+		new(editingSessionId, sProgramId, sInstructorId, sRoom, sStart, sStart.AddMinutes(sMinutes), sCapacity);
+
+	private async Task PreviewSession()
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		var result = await ScheduleService.PreviewAsync(db, BuildSessionInput());
+		previewOk = result.Success;
+		previewMessage = result.Success && result.Warnings.Count > 0
+			? "No conflicts. Warnings: " + string.Join(" ", result.Warnings)
+			: result.Message;
+	}
+
+	private async Task SaveSession()
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		var result = await ScheduleService.SaveSessionAsync(db, userId, BuildSessionInput());
+		if (!result.Success)
+		{
+			previewOk = false;
+			previewMessage = result.Message;
+			return;
+		}
+
+		Report(true, result.Message, result.Warnings);
+		CloseForms();
+		await LoadAsync();
+	}
+
+	// ---- Cancelling ----
+
+	private void StartCancel(SessionRow row)
+	{
+		CloseForms();
+		cancelSessionId = row.Session.SessionId;
+		cancelLabel = $"{row.ProgramName} on {row.Session.StartTime:ddd, MMM d} at {row.Session.StartTime:h:mm tt}";
+		cancelReason = string.Empty;
+	}
+
+	private async Task ConfirmCancel()
+	{
+		if (cancelSessionId is not int id)
+		{
+			return;
+		}
+
+		isBusy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var result = await ScheduleService.CancelSessionAsync(db, Gateway, userId, id, cancelReason);
+			Report(result.Success, result.Message);
+			if (result.Success)
+			{
+				CloseForms();
+				await LoadAsync();
+			}
+		}
+		finally
+		{
+			isBusy = false;
+		}
+	}
+
+	// ---- Programs ----
+
+	private void ShowNewProgram()
+	{
+		CloseForms();
+		editingProgramId = null;
+		pName = string.Empty;
+		pDesc = string.Empty;
+		pQual = string.Empty;
+		pPrice = 0;
+		pAgeMin = 18;
+		pAgeMax = 99;
+		pTier = 1;
+		pAvailable = true;
+		message = null;
+		showProgramForm = true;
+	}
+
+	private void EditProgram(ServiceCatalog program)
+	{
+		CloseForms();
+		editingProgramId = program.ServiceId;
+		pName = program.ServiceName;
+		pDesc = program.Description;
+		pQual = program.ProviderQualifications ?? string.Empty;
+		pPrice = program.Price;
+		pAgeMin = program.AgeMin;
+		pAgeMax = program.AgeMax;
+		pTier = program.PrerequisiteTier;
+		pAvailable = program.IsAvailable;
+		message = null;
+		showProgramForm = true;
+	}
+
+	private async Task SaveProgram()
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		var result = await ScheduleService.SaveProgramAsync(db, userId,
+			new ProgramInput(editingProgramId, pName, pDesc, pPrice, pAgeMin, pAgeMax, pTier, pQual, pAvailable));
+		Report(result.Success, result.Message);
+		if (result.Success)
+		{
+			CloseForms();
+			await LoadAsync();
+		}
+	}
+}

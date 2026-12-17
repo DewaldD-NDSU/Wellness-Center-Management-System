@@ -186,12 +186,14 @@
             </div>
         </AuthorizeView>
 
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="staff-schedule">
-                <span class="bi bi-calendar-week" aria-hidden="true"></span>
-                Staff Schedule
-            </NavLink>
-        </div>
+        <AuthorizeView Roles="Staff">
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="staff-schedule">
+                    <span class="bi bi-calendar-week" aria-hidden="true"></span>
+                    Staff Schedule
+                </NavLink>
+            </div>
+        </AuthorizeView>
 
         <AuthorizeView Roles="Admin">
             <div class="nav-item px-3">
@@ -288,6 +290,13 @@
                 <NavLink class="nav-link" href="services">
                     <span class="bi bi-grid" aria-hidden="true"></span>
                     Services
+                </NavLink>
+            </div>
+
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="schedule-manager">
+                    <span class="bi bi-calendar-plus" aria-hidden="true"></span>
+                    Schedule Manager
                 </NavLink>
             </div>
         </AuthorizeView>

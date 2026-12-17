@@ -89,8 +89,8 @@ namespace Wellness_Center_Management_System.Services
         }
 
         // First come, first served by when they joined the waitlist; members who are no longer active, or whose
-        // required waivers have lapsed since they joined, are skipped.
-        private static async Task<Reservation?> PromoteNextOnWaitlistAsync(WellnessCenterContext db, ProgramSession session)
+        // required waivers have lapsed since they joined, are skipped. Also used when a session's capacity is raised.
+        public static async Task<Reservation?> PromoteNextOnWaitlistAsync(WellnessCenterContext db, ProgramSession session)
         {
             if (!session.CheckCapacity() || await MaintenanceService.IsLocationClosedAsync(db, session.RoomLocation))
             {

@@ -1304,11 +1304,21 @@ namespace Wellness_Center_Management_System.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("SessionId"));
 
+                    b.Property<string>("CancellationReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<DateTime?>("CancelledAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<DateTime>("EndTime")
                         .HasColumnType("datetime2");
 
                     b.Property<int>("InstructorId")
                         .HasColumnType("int");
+
+                    b.Property<bool>("IsCancelled")
+                        .HasColumnType("bit");
 
                     b.Property<int>("MaxCapacity")
                         .HasColumnType("int");
@@ -1328,6 +1338,10 @@ namespace Wellness_Center_Management_System.Migrations
                         .HasColumnType("datetime2");
 
                     b.HasKey("SessionId");
+
+                    b.HasIndex("StartTime");
+
+                    b.HasIndex("InstructorId", "StartTime");
 
                     b.ToTable("ProgramSessions");
                 });
@@ -1355,6 +1369,32 @@ namespace Wellness_Center_Management_System.Migrations
                     b.HasKey("ReservationId");
 
                     b.ToTable("Reservations");
+                });
+
+            modelBuilder.Entity("Wellness_Center_Management_System.Models.RoleRequirement", b =>
+                {
+                    b.Property<int>("RequirementId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("RequirementId"));
+
+                    b.Property<string>("Certification")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.HasKey("RequirementId");
+
+                    b.HasIndex("Role", "Certification")
+                        .IsUnique();
+
+                    b.ToTable("RoleRequirements");
                 });
 
             modelBuilder.Entity("Wellness_Center_Management_System.Models.ServiceCatalog", b =>
@@ -1400,6 +1440,36 @@ namespace Wellness_Center_Management_System.Migrations
                     b.ToTable("ServiceCatalogs");
                 });
 
+            modelBuilder.Entity("Wellness_Center_Management_System.Models.StaffCertification", b =>
+                {
+                    b.Property<int>("CertificationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("CertificationId"));
+
+                    b.Property<DateTime?>("ExpiresOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("IssuedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("StaffId")
+                        .HasColumnType("int");
+
+                    b.HasKey("CertificationId");
+
+                    b.HasIndex("StaffId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("StaffCertifications");
+                });
+
             modelBuilder.Entity("Wellness_Center_Management_System.Models.StaffSchedule", b =>
                 {
                     b.Property<int>("ScheduleId")
@@ -1418,10 +1488,24 @@ namespace Wellness_Center_Management_System.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<string>("Notes")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime>("ShiftEnd")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("ShiftStart")
+                        .HasColumnType("datetime2");
+
                     b.Property<int>("StaffId")
                         .HasColumnType("int");
 
                     b.HasKey("ScheduleId");
+
+                    b.HasIndex("ShiftStart");
+
+                    b.HasIndex("StaffId", "ShiftStart");
 
                     b.ToTable("StaffSchedules");
                 });

@@ -114,6 +114,34 @@ namespace Wellness_Center_Management_System.Services
                 "/my-reservations");
         }
 
+        // ---- Class schedule changes -------------------------------------------------------------------------
+
+        public static async Task QueueSessionChangedAsync(
+            WellnessCenterContext db, Reservation reservation, ProgramSession session, string whatChanged)
+        {
+            var name = await ServiceNameAsync(db, session.ServiceId);
+            await QueueForMemberAsync(db, reservation.MemberId, NotificationCategory.Reservation,
+                $"Schedule change: {name}",
+                $"{name} has changed. Now: {When(session.StartTime)} – {session.EndTime:h:mm tt} in {session.RoomLocation}. {whatChanged} " +
+                "Your registration stays in place; cancel it from My Reservations if the new time doesn't work.",
+                "/my-reservations");
+        }
+
+        public static async Task QueueSessionCancelledAsync(
+            WellnessCenterContext db, Reservation reservation, ProgramSession session, string reason, bool refundFollows)
+        {
+            var name = await ServiceNameAsync(db, session.ServiceId);
+            await QueueForMemberAsync(db, reservation.MemberId, NotificationCategory.Reservation,
+                $"Class cancelled: {name}",
+                $"{name} on {When(session.StartTime)} has been cancelled. Reason: {reason}." +
+                (refundFollows ? " Any payment you made is being refunded." : string.Empty),
+                "/classes");
+        }
+
+        // Tells a staff member about something they were scheduled for.
+        public static Task QueueStaffNoticeAsync(WellnessCenterContext db, int staffId, string subject, string body, string link) =>
+            NotificationService.QueueAsync(db, staffId, NotificationCategory.Reminder, subject, body, link);
+
         // ---- Trainer appointments ---------------------------------------------------------------------------
 
         public static async Task QueueAppointmentBookedAsync(WellnessCenterContext db, TrainerAppointment appointment)

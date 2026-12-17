@@ -32,6 +32,15 @@
     }
     else
     {
+        <div class="mb-3" style="max-width: 18rem;">
+            <label for="window" class="form-label"><strong>Show sessions</strong></label>
+            <select id="window" class="form-select" @bind="windowDays">
+                <option value="7">Next 7 days</option>
+                <option value="30">Next 30 days</option>
+                <option value="0">All upcoming</option>
+            </select>
+        </div>
+
         @if (currentMember is null || participant is null)
         {
             <div class="alert alert-info">
@@ -136,6 +145,15 @@
                                 @fitnessClass.PrerequisiteTier
                             </p>
 
+                            <p>
+                                <strong>Other Requirements:</strong>
+                                An active membership and current signatures on the required waivers (<a href="policies">Waivers &amp; Policies</a>).
+                                @if (!string.IsNullOrWhiteSpace(fitnessClass.ProviderQualifications))
+                                {
+                                    <span>Led by an instructor qualified in @fitnessClass.ProviderQualifications.</span>
+                                }
+                            </p>
+
                             <hr />
 
                             <h5>Service Eligibility</h5>
@@ -180,13 +198,13 @@
 
                             <h5>Upcoming Sessions</h5>
 
-                            @if (fitnessClass.Sessions.Count == 0)
+                            @if (VisibleSessions(fitnessClass).Count == 0)
                             {
-                                <p>No upcoming sessions scheduled.</p>
+                                <p>No upcoming sessions scheduled@(windowDays > 0 ? " in this period" : "").</p>
                             }
                             else
                             {
-                                @foreach (var session in fitnessClass.Sessions)
+                                @foreach (var session in VisibleSessions(fitnessClass))
                                 {
                                     <div class="border rounded p-3 mb-3">
 
@@ -200,6 +218,11 @@
                                             @session.StartTime.ToString("h:mm tt")
                                             -
                                             @session.EndTime.ToString("h:mm tt")
+                                        </p>
+
+                                        <p>
+                                            <strong>Instructor:</strong>
+                                            @session.InstructorName
                                         </p>
 
                                         <p>
@@ -297,6 +320,14 @@
 
 @code {
     private List<ServiceViewModel> classes = new();
+
+    // How many days ahead to list sessions; 0 shows everything upcoming.
+    private int windowDays = 30;
+
+    private List<SessionViewModel> VisibleSessions(ServiceViewModel service) =>
+        windowDays <= 0
+            ? service.Sessions
+            : service.Sessions.Where(s => s.StartTime < DateTime.Today.AddDays(windowDays + 1)).ToList();
 
     // currentMember is the logged-in user; participant is who is being registered (themselves or a dependent).
     private Member? currentMember;
@@ -404,6 +435,10 @@
                 .OrderBy(s => s.StartTime)
                 .ToListAsync();
 
+            var instructorNames = await context.Staff
+                .AsNoTracking()
+                .ToDictionaryAsync(s => s.UserId, s => s.Name);
+
             classes = services.Select(service =>
             {
                 var viewModel = new ServiceViewModel
@@ -417,6 +452,7 @@
                     PrerequisiteTier = service.PrerequisiteTier,
                     IsAvailable = service.IsAvailable,
                     IsYouthProgram = service.IsYouthProgram,
+                    ProviderQualifications = service.ProviderQualifications,
 
                     Sessions = sessions
                         .Where(s => s.ServiceId == service.ServiceId)
@@ -426,6 +462,7 @@
                             StartTime = s.StartTime,
                             EndTime = s.EndTime,
                             RoomLocation = s.RoomLocation,
+                            InstructorName = instructorNames.GetValueOrDefault(s.InstructorId, "To be announced"),
                             IsLocationClosed = closedLocations.Contains(s.RoomLocation),
                             AvailableSpots = Math.Max(
                                 0, s.MaxCapacity - s.ReservedCount)
@@ -872,6 +909,7 @@
         public int PrerequisiteTier { get; set; }
         public bool IsAvailable { get; set; }
         public bool IsYouthProgram { get; set; }
+        public string? ProviderQualifications { get; set; }
         public bool IsEligible { get; set; }
 
         public List<string> EligibilityReasons { get; set; } = new();
@@ -885,6 +923,7 @@
         public DateTime StartTime { get; set; }
         public DateTime EndTime { get; set; }
         public string RoomLocation { get; set; } = string.Empty;
+        public string InstructorName { get; set; } = string.Empty;
         public int AvailableSpots { get; set; }
         public bool IsLocationClosed { get; set; }
     }

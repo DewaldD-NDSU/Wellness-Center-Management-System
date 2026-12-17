@@ -21,6 +21,7 @@ namespace Wellness_Center_Management_System.Services
         public const string ManageEquipment = "ManageEquipment";
         public const string ProcessPayments = "ProcessPayments";
         public const string ProcessCheckIn = "ProcessCheckIn";
+        public const string ManageSchedules = "ManageSchedules";
         public const string RecordAttendance = "RecordAttendance";
         public const string ManageAvailability = "ManageAvailability";
         public const string HandleMaintenance = "HandleMaintenance";
@@ -40,6 +41,7 @@ namespace Wellness_Center_Management_System.Services
             (ManageEquipment, "Manage equipment and assign maintenance work"),
             (ProcessPayments, "Take payments and request refunds"),
             (ProcessCheckIn, "Check members and guests in at the front desk"),
+            (ManageSchedules, "Schedule classes and programs and assign staff shifts"),
             (RecordAttendance, "Record attendance for sessions they lead"),
             (ManageAvailability, "Manage their own training availability"),
             (HandleMaintenance, "Work on assigned maintenance tickets"),
