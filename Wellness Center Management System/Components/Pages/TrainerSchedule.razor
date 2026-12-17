@@ -12,7 +12,27 @@
 
 <PageTitle>Trainer Schedule</PageTitle>
 
-<h1>Trainer Schedule</h1>
+<div class="page-header">
+	<div>
+		<h1>Trainer Schedule</h1>
+		@if (!isLoading && trainerOptions.Count > 0 && !isAdmin)
+		{
+			<p>Set when you can be booked, and manage your upcoming appointments.</p>
+		}
+	</div>
+	@if (!isLoading && isAdmin && trainerOptions.Count > 0)
+	{
+		<div style="min-width: 240px;">
+			<label for="trainer" class="form-label">Trainer</label>
+			<select id="trainer" class="form-select" value="@trainerId" @onchange="OnTrainerChanged">
+				@foreach (var option in trainerOptions)
+				{
+					<option value="@option.UserId">@option.Name</option>
+				}
+			</select>
+		</div>
+	}
+</div>
 
 @if (isLoading)
 {
@@ -24,50 +44,32 @@ else if (trainerOptions.Count == 0)
 }
 else
 {
-	@if (isAdmin)
-	{
-		<div class="mb-3" style="max-width: 320px;">
-			<label for="trainer" class="form-label">Trainer</label>
-			<select id="trainer" class="form-select" value="@trainerId" @onchange="OnTrainerChanged">
-				@foreach (var option in trainerOptions)
-				{
-					<option value="@option.UserId">@option.Name</option>
-				}
-			</select>
-		</div>
-	}
-	else
-	{
-		<p>Set when you can be booked, and manage your upcoming appointments.</p>
-	}
-
-	<div class="profile-card mb-4">
-		<h3>Trainer information</h3>
-		<p class="text-muted">Shown to members on the Trainers page.</p>
+	<div class="split-grid">
+	<div class="section-card">
+		<div class="section-head"><div><h2 class="h4">Trainer information</h2><p class="section-sub">Shown to members on the Trainers page.</p></div></div>
 
 		@if (HasMessage(InfoSection))
 		{
 			<div class="alert @(messageIsError ? "alert-danger" : "alert-success")" role="status">@message</div>
 		}
 
-		<div class="mb-3" style="max-width: 600px;">
+		<div class="mb-3">
 			<label for="specialties" class="form-label">Specialties (comma-separated)</label>
 			<input id="specialties" class="form-control" maxlength="200" @bind="specialties" />
 		</div>
-		<div class="mb-3" style="max-width: 600px;">
+		<div class="mb-3">
 			<label for="certification" class="form-label">Certification (optional)</label>
 			<input id="certification" class="form-control" maxlength="100" @bind="certification" />
 		</div>
-		<div class="mb-3" style="max-width: 600px;">
+		<div class="mb-3">
 			<label for="bio" class="form-label">Bio</label>
 			<textarea id="bio" class="form-control" rows="3" maxlength="500" @bind="bio"></textarea>
 		</div>
 		<button type="button" class="btn btn-primary" @onclick="SaveInfoAsync">Save information</button>
 	</div>
 
-	<div class="profile-card mb-4">
-		<h3>Add availability</h3>
-		<p class="text-muted">Members can book any open time inside these windows (up to @TrainerBookingService.MaxWindowHours hours, within a single day).</p>
+	<div class="section-card">
+		<div class="section-head"><div><h2 class="h4">Add availability</h2><p class="section-sub">Members can book any open time inside these windows (up to @TrainerBookingService.MaxWindowHours hours, within a single day).</p></div></div>
 
 		@if (HasMessage(AddSection))
 		{
@@ -90,19 +92,43 @@ else
 			<button type="button" class="btn btn-primary" @onclick="AddAvailabilityAsync">Add window</button>
 		</div>
 	</div>
+	</div>
 
-	<h3>Upcoming availability</h3>
+	<div class="section-card">
+		<div class="section-head">
+			<h2 class="h4">Schedule</h2>
+			<div class="btn-group btn-group-sm" role="group" aria-label="Schedule view">
+				<button type="button" class="btn @(calendarMode ? "btn-primary" : "btn-outline-primary")" @onclick="() => calendarMode = true">Calendar</button>
+				<button type="button" class="btn @(!calendarMode ? "btn-primary" : "btn-outline-primary")" @onclick="() => calendarMode = false">List</button>
+			</div>
+		</div>
+
+		@if (calendarMode)
+		{
+			@if (HasMessage(WindowsSection) || HasMessage(AppointmentsSection))
+			{
+				<div class="alert @(messageIsError ? "alert-danger" : "alert-success")" role="status">@message</div>
+			}
+			<p class="section-sub">Availability windows can be removed from the calendar. Use the List view to cancel or complete appointments.</p>
+			<CalendarView Events="ScheduleEvents" Month="calendarMonth" MonthChanged="OnMonthChanged"
+						  OnEventClick="OnEventClicked" ActionLabel="Remove window"
+						  Legend="ScheduleLegend" EmptyText="Nothing scheduled for this day." />
+		}
+		else
+		{
+	<h3 class="h5">Upcoming availability</h3>
 	@if (HasMessage(WindowsSection))
 	{
 		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")" role="status">@message</div>
 	}
 	@if (windows.Count == 0)
 	{
-		<p>No upcoming availability. Members can't book until you add some.</p>
+		<p class="empty-state">No upcoming availability. Members can't book until you add some.</p>
 	}
 	else
 	{
-		<table class="table">
+		<div class="table-responsive">
+		<table class="table align-middle">
 			<thead>
 				<tr><th>Date</th><th>Time</th><th></th></tr>
 			</thead>
@@ -119,20 +145,22 @@ else
 				}
 			</tbody>
 		</table>
+		</div>
 	}
 
-	<h3 class="mt-4">Upcoming appointments</h3>
+	<h3 class="h5 mt-4">Upcoming appointments</h3>
 	@if (HasMessage(AppointmentsSection))
 	{
 		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")" role="status">@message</div>
 	}
 	@if (Upcoming.Count == 0)
 	{
-		<p>No upcoming appointments.</p>
+		<p class="empty-state">No upcoming appointments.</p>
 	}
 	else
 	{
-		<table class="table">
+		<div class="table-responsive">
+		<table class="table align-middle">
 			<thead>
 				<tr><th>When</th><th>Member</th><th>Session</th><th></th></tr>
 			</thead>
@@ -160,12 +188,17 @@ else
 				}
 			</tbody>
 		</table>
+		</div>
 	}
+		}
+	</div>
 
 	@if (Past.Count > 0)
 	{
-		<h3 class="mt-4">Recent history</h3>
-		<table class="table">
+		<div class="section-card">
+		<div class="section-head"><h2 class="h4">Recent history</h2></div>
+		<div class="table-responsive">
+		<table class="table align-middle">
 			<thead>
 				<tr><th>When</th><th>Member</th><th>Session</th><th>Status</th></tr>
 			</thead>
@@ -181,6 +214,8 @@ else
 				}
 			</tbody>
 		</table>
+		</div>
+		</div>
 	}
 }
 
@@ -217,6 +252,38 @@ else
 	private bool messageIsError;
 
 	private bool HasMessage(string section) => !string.IsNullOrEmpty(message) && messageSection == section;
+
+	private bool calendarMode = true;
+	private DateTime calendarMonth = CalendarView.MonthOf(DateTime.Today);
+
+	private static readonly CalendarLegendItem[] ScheduleLegend =
+	{
+		new("primary", "Open availability"),
+		new("warning", "Booked appointment"),
+		new("success", "Completed"),
+		new("secondary", "Cancelled"),
+	};
+
+	private IReadOnlyList<CalendarEvent> ScheduleEvents =>
+		windows.Select(w => new CalendarEvent(
+			$"w{w.AvailabilityId}", w.StartTime, w.EndTime, "Available", "Open for booking", "primary", Data: w))
+		.Concat(appointments.Select(a => new CalendarEvent(
+			$"a{a.AppointmentId}", a.Start, a.Start.AddMinutes(a.DurationMinutes), a.MemberName,
+			$"{a.SessionType} · {a.DurationMinutes} min · {a.Status}",
+			a.Status == TrainerAppointmentStatus.Scheduled ? "warning"
+			: a.Status == TrainerAppointmentStatus.Completed ? "success" : "secondary",
+			Muted: a.Status != TrainerAppointmentStatus.Scheduled, Actionable: false)))
+		.ToList();
+
+	private void OnMonthChanged(DateTime month) => calendarMonth = month;
+
+	private async Task OnEventClicked(CalendarEvent item)
+	{
+		if (item.Data is TrainerAvailability window)
+		{
+			await RemoveAvailabilityAsync(window.AvailabilityId);
+		}
+	}
 
 	// Still-scheduled appointments stay in the first list (even once started) so they can be marked completed.
 	private List<AppointmentRow> Upcoming =>

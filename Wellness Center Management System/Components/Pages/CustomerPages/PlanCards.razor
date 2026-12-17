@@ -1,50 +1,47 @@
 @using Wellness_Center_Management_System.Models
 
-@* The membership plans as cards. Shown read-only, or with a Select button when OnSelect is given. *@
-<div class="row g-4">
+@* The membership plans as three-across cards. Shown read-only, or with a Select button when OnSelect is given. *@
+<div class="plan-grid">
 	@foreach (var plan in Plans)
 	{
 		var isSelected = plan.PlanId == SelectedPlanId;
-		<div class="col-md-6 col-lg-4">
-			<div class="card h-100 shadow-sm @(isSelected ? "border-primary border-2" : null)">
-				<div class="card-body d-flex flex-column">
-					<h3 class="card-title h4">@plan.PlanName</h3>
-
-					<h2 class="my-3 h3">
-						@plan.Price.ToString("C")
-						<span class="fs-6 text-muted">/ @plan.BillingFrequency</span>
-					</h2>
-
-					<p class="card-text">@plan.Description</p>
-
-					<hr />
-
-					<h5 class="h6">Included Benefits</h5>
-					@if (plan.IncludedBenefits.Count > 0)
-					{
-						<ul>
-							@foreach (var benefit in plan.IncludedBenefits)
-							{
-								<li>@benefit</li>
-							}
-						</ul>
-					}
-					else
-					{
-						<p class="text-muted">Benefits have not been listed.</p>
-					}
-
-					<p class="text-muted mt-auto mb-0">Membership Tier: @plan.TierLevel</p>
-
-					@if (OnSelect.HasDelegate)
-					{
-						<button type="button" class="btn @(isSelected ? "btn-primary" : "btn-outline-primary") mt-3"
-								@onclick="() => OnSelect.InvokeAsync(plan.PlanId)">
-							@(isSelected ? "Selected" : "Select this plan")
-						</button>
-					}
-				</div>
+		<div class="plan-card @(isSelected ? "selected" : null)">
+			<div class="plan-head">
+				<h3>@plan.PlanName</h3>
+				<span class="badge bg-primary">Tier @plan.TierLevel</span>
 			</div>
+
+			<p class="plan-price">
+				@plan.Price.ToString("C")
+				<small>/ @plan.BillingFrequency.ToString().ToLowerInvariant()</small>
+			</p>
+			<p class="plan-note">@(plan.MinimumCommitmentMonths == 0 ? "No minimum term" : $"{plan.MinimumCommitmentMonths}-month minimum term")</p>
+
+			<p class="plan-desc">@plan.Description</p>
+
+			@if (plan.IncludedBenefits.Count > 0)
+			{
+				<ul class="plan-features">
+					@foreach (var benefit in plan.IncludedBenefits)
+					{
+						<li>@benefit</li>
+					}
+				</ul>
+			}
+			else
+			{
+				<p class="plan-features text-muted">Benefits have not been listed.</p>
+			}
+
+			@if (OnSelect.HasDelegate)
+			{
+				<div class="plan-foot">
+					<button type="button" class="btn @(isSelected ? "btn-primary" : "btn-outline-primary")"
+							@onclick="() => OnSelect.InvokeAsync(plan.PlanId)">
+						@(isSelected ? "Selected" : "Select this plan")
+					</button>
+				</div>
+			}
 		</div>
 	}
 </div>

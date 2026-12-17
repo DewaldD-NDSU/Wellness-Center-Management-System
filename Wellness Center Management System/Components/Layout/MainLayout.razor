@@ -7,15 +7,15 @@
 
     <main>
         <div class="top-row px-4">
-            <h5>Wellness Center Management System</h5>
+            <span class="top-spacer"></span>
 
             <AuthorizeView>
                 <Authorized>
                     <div class="d-flex align-items-center gap-3">
                         <NotificationBell />
-                        <span>
+                        <span class="user-chip">
                             <a href="customer-portal" title="View my account">@context.User.Identity?.Name</a>
-                            (@string.Join(", ", context.User.FindAll(System.Security.Claims.ClaimTypes.Role).Select(c => c.Value)))
+                            <small>@string.Join(", ", context.User.FindAll(System.Security.Claims.ClaimTypes.Role).Select(c => c.Value))</small>
                         </span>
                         <form method="post" action="/logout">
                             <AntiforgeryToken />
@@ -35,7 +35,9 @@
         <AnnouncementBanner />
 
         <article class="content px-4">
-            @Body
+            <div class="page-body">
+                @Body
+            </div>
         </article>
     </main>
 </div>

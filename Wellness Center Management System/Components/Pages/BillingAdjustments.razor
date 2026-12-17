@@ -12,7 +12,12 @@
 
 <PageTitle>Refunds &amp; Adjustments</PageTitle>
 
-<h1>Refunds &amp; Adjustments</h1>
+<div class="page-header">
+	<div>
+		<h1>Refunds &amp; Adjustments</h1>
+		<p>Front-desk staff and members raise requests; only a manager can approve or reject them, and never their own.</p>
+	</div>
+</div>
 
 @if (isLoading)
 {
@@ -24,24 +29,23 @@ else if (!isManager)
 }
 else
 {
-	<p>
-		Front-desk staff and members raise requests; only a manager can approve or reject them, and never their own.
-		Every request and decision is kept below as a permanent audit log.
-	</p>
+	<p class="section-sub">Every request and decision is kept below as a permanent audit log.</p>
 
 	@if (!string.IsNullOrEmpty(message))
 	{
 		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")">@message</div>
 	}
 
-	<h2 class="h4">Waiting for approval (@pending.Count)</h2>
+	<div class="section-card">
+	<div class="section-head"><h2 class="h4">Waiting for approval (@pending.Count)</h2></div>
 	@if (pending.Count == 0)
 	{
-		<p>Nothing is waiting for approval.</p>
+		<p class="empty-state">Nothing is waiting for approval.</p>
 	}
 	else
 	{
-		<table class="table">
+		<div class="table-responsive">
+		<table class="table align-middle">
 			<thead>
 				<tr>
 					<th>Requested</th>
@@ -84,10 +88,14 @@ else
 				}
 			</tbody>
 		</table>
+		</div>
 	}
+	</div>
 
+	<div class="section-card">
+	<div class="section-head">
 	<h2 class="h4">Audit log</h2>
-	<div class="mb-2" style="max-width: 220px;">
+	<div style="min-width: 200px;">
 		<select class="form-select form-select-sm" @bind="filter" @bind:after="LoadAsync">
 			<option value="">All decisions</option>
 			<option value="@AdjustmentStatus.Approved">Approved</option>
@@ -95,13 +103,15 @@ else
 			<option value="@AdjustmentStatus.Pending">Pending</option>
 		</select>
 	</div>
+	</div>
 	@if (log.Count == 0)
 	{
-		<p>No entries.</p>
+		<p class="empty-state">No entries.</p>
 	}
 	else
 	{
-		<table class="table table-sm">
+		<div class="table-responsive">
+		<table class="table table-sm align-middle">
 			<thead>
 				<tr>
 					<th>Requested</th>
@@ -154,7 +164,9 @@ else
 				}
 			</tbody>
 		</table>
+		</div>
 	}
+	</div>
 }
 
 @code {

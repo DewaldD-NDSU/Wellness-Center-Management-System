@@ -9,7 +9,8 @@
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject NotificationBadge Badge
 
-<a href="notifications" title="@(unread == 0 ? "Notifications" : $"{unread} unread notification(s)")">
+<a class="notification-bell" href="notifications" title="@(unread == 0 ? "Notifications" : $"{unread} unread notification(s)")">
+	<span class="bi bi-bell" aria-hidden="true"></span>
 	Notifications
 	@if (unread > 0)
 	{

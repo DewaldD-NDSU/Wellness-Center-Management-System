@@ -7,40 +7,32 @@
 
 <PageTitle>Services</PageTitle>
 
-<div class="memberships-page">
-
-    <div class="page-header">
-        <div>
-            <h1>Services</h1>
-            <p>Manage Wellness Center facilities, services, and programs.</p>
-        </div>
-
-        <button class="add-membership-button" data-focus="service-form" @onclick="ShowAddForm">
-            + Add Service
-        </button>
+<div class="page-header">
+    <div>
+        <h1>Services</h1>
+        <p>Manage Wellness Center facilities, services, and programs.</p>
     </div>
 
-    @if (showForm)
-    {
-        <div id="service-form" class="memberships-panel add-membership-panel">
-            <h3>@(editingService == null ? "Add New Service" : "Edit Service")</h3>
+    <button class="btn btn-primary" data-focus="service-form" @onclick="ShowAddForm">
+        + Add Service
+    </button>
+</div>
 
-            <div class="form-group">
-                <label>Service Name</label>
+@if (showForm)
+{
+    <div id="service-form" class="section-card">
+        <div class="section-head"><h2 class="h4">@(editingService == null ? "Add New Service" : "Edit Service")</h2></div>
+
+        <div class="row g-3">
+            <div class="col-md-8">
+                <label class="form-label">Service Name</label>
                 <input class="form-control"
                        @bind="formService.ServiceName"
                        placeholder="Enter service name" />
             </div>
 
-            <div class="form-group">
-                <label>Description</label>
-                <textarea class="form-control"
-                          @bind="formService.Description"
-                          placeholder="Describe the service"></textarea>
-            </div>
-
-            <div class="form-group">
-                <label>Price</label>
+            <div class="col-md-4">
+                <label class="form-label">Price</label>
                 <input class="form-control"
                        type="number"
                        min="0"
@@ -48,8 +40,16 @@
                        @bind="formService.Price" />
             </div>
 
-            <div class="form-group">
-                <label>Minimum Age</label>
+            <div class="col-12">
+                <label class="form-label">Description</label>
+                <textarea class="form-control"
+                          rows="2"
+                          @bind="formService.Description"
+                          placeholder="Describe the service"></textarea>
+            </div>
+
+            <div class="col-md-3">
+                <label class="form-label">Minimum Age</label>
                 <input class="form-control"
                        type="number"
                        min="0"
@@ -57,150 +57,150 @@
                        @bind="formService.AgeMin" />
             </div>
 
-            <div class="form-group">
-                <label>Maximum Age</label>
+            <div class="col-md-3">
+                <label class="form-label">Maximum Age</label>
                 <input class="form-control"
                        type="number"
                        min="0"
                        max="120"
                        @bind="formService.AgeMax" />
-                <small class="text-muted">Use @ServiceCatalog.NoAgeLimit for no upper age limit (shown as "and higher").</small>
+                <small class="text-muted">Use @ServiceCatalog.NoAgeLimit for no upper limit (shown as "and higher").</small>
             </div>
 
-            <div class="form-group">
-                <label>Required Membership Tier</label>
+            <div class="col-md-3">
+                <label class="form-label">Required Membership Tier</label>
                 <input class="form-control"
                        type="number"
                        min="0"
                        @bind="formService.PrerequisiteTier" />
             </div>
 
-            <div class="form-group">
-                <label>Provider Qualifications</label>
-                <textarea class="form-control"
-                          maxlength="500"
-                          @bind="formService.ProviderQualifications"
-                          placeholder="Enter required provider qualifications"></textarea>
-            </div>
-
-            <div class="form-group">
-                <label>Availability</label>
-                <select class="form-control" @bind="formService.IsAvailable">
+            <div class="col-md-3">
+                <label class="form-label">Availability</label>
+                <select class="form-select" @bind="formService.IsAvailable">
                     <option value="true">Available</option>
                     <option value="false">Unavailable</option>
                 </select>
             </div>
 
-            <div class="form-actions">
-                <button class="add-membership-button" @onclick="SaveService">
-                    @(editingService == null ? "Save Service" : "Save Changes")
-                </button>
-
-                <button class="cancel-button" @onclick="CancelForm">
-                    Cancel
-                </button>
+            <div class="col-12">
+                <label class="form-label">Provider Qualifications</label>
+                <textarea class="form-control"
+                          rows="2"
+                          maxlength="500"
+                          @bind="formService.ProviderQualifications"
+                          placeholder="Enter required provider qualifications"></textarea>
             </div>
-
-            @if (!string.IsNullOrEmpty(errorMessage))
-            {
-                <p class="validation-message">@errorMessage</p>
-            }
-        </div>
-    }
-    else if (!string.IsNullOrEmpty(errorMessage))
-    {
-        <p class="validation-message">@errorMessage</p>
-    }
-
-    @if (isLoading)
-    {
-        <p>Loading services...</p>
-    }
-    else if (serviceList.Count == 0)
-    {
-        <p>No services have been added yet.</p>
-    }
-    else
-    {
-        <div class="membership-cards">
-            @foreach (var service in serviceList)
-            {
-                <div class="membership-card">
-                    <h3>@service.ServiceName</h3>
-                    <h2>@service.Price.ToString("C")</h2>
-                    <p>@service.Description</p>
-
-                    <p>
-                        <strong>Age:</strong>
-                        @ServiceCatalog.DescribeAges(service.AgeMin, service.AgeMax)
-                    </p>
-
-                    <p>
-                        <strong>Required Tier:</strong>
-                        @ServiceCatalog.DescribeTier(service.PrerequisiteTier)
-                    </p>
-
-                    <span class="badge @(service.IsAvailable ? "bg-success" : "bg-danger")">
-                        @(service.IsAvailable ? "Available" : "Unavailable")
-                    </span>
-                </div>
-            }
         </div>
 
-        <div class="memberships-panel">
-            <h3>Service Management</h3>
+        <div class="button-row mt-3">
+            <button class="btn btn-primary" @onclick="SaveService">
+                @(editingService == null ? "Save Service" : "Save Changes")
+            </button>
 
-            <div class="table-responsive">
-                <table class="table">
-                    <thead>
+            <button class="btn btn-outline-secondary" @onclick="CancelForm">
+                Cancel
+            </button>
+        </div>
+
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <p class="validation-message">@errorMessage</p>
+        }
+    </div>
+}
+else if (!string.IsNullOrEmpty(errorMessage))
+{
+    <div class="alert alert-danger" role="alert">@errorMessage</div>
+}
+
+@if (isLoading)
+{
+    <p>Loading services...</p>
+}
+else if (serviceList.Count == 0)
+{
+    <p class="empty-state">No services have been added yet.</p>
+}
+else
+{
+    <div class="dashboard-cards">
+        <div class="dashboard-card">
+            <p>Total services</p>
+            <h2>@serviceList.Count</h2>
+            <span>in the catalog</span>
+        </div>
+        <div class="dashboard-card">
+            <p>Available</p>
+            <h2>@serviceList.Count(s => s.IsAvailable)</h2>
+            <span>open for scheduling</span>
+        </div>
+        <div class="dashboard-card @(serviceList.Any(s => !s.IsAvailable) ? "attention" : "")">
+            <p>Unavailable</p>
+            <h2>@serviceList.Count(s => !s.IsAvailable)</h2>
+            <span>hidden from members</span>
+        </div>
+    </div>
+
+    <div class="section-card">
+        <div class="section-head"><h2 class="h4">Service management</h2></div>
+
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead>
+                    <tr>
+                        <th>Service</th>
+                        <th class="num">Price</th>
+                        <th>Age Range</th>
+                        <th>Required Tier</th>
+                        <th>Provider Qualifications</th>
+                        <th>Status</th>
+                        <th></th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    @foreach (var service in serviceList)
+                    {
                         <tr>
-                            <th>Service</th>
-                            <th>Price</th>
-                            <th>Age Range</th>
-                            <th>Required Tier</th>
-                            <th>Provider Qualifications</th>
-                            <th>Status</th>
-                            <th>Actions</th>
+                            <td>
+                                <span class="cell-title">@service.ServiceName</span>
+                                <span class="cell-sub">@service.Description</span>
+                            </td>
+                            <td class="num">@service.Price.ToString("C")</td>
+                            <td>@ServiceCatalog.DescribeAges(service.AgeMin, service.AgeMax)</td>
+                            <td>@ServiceCatalog.DescribeTier(service.PrerequisiteTier)</td>
+                            <td>@(service.ProviderQualifications ?? "Not specified")</td>
+                            <td>
+                                <span class="badge @(service.IsAvailable ? "bg-success" : "bg-secondary")">
+                                    @(service.IsAvailable ? "Available" : "Unavailable")
+                                </span>
+                            </td>
+                            <td class="actions">
+                                <div class="membership-actions">
+                                    <button class="edit-button"
+                                            @onclick="() => ToggleAvailability(service)">
+                                        @(service.IsAvailable ? "Make Unavailable" : "Make Available")
+                                    </button>
+
+                                    <button class="edit-button" data-focus="service-form"
+                                            @onclick="() => ShowEditForm(service)">
+                                        Edit
+                                    </button>
+
+                                    <button class="delete-button"
+                                            @onclick="() => DeleteService(service)">
+                                        Delete
+                                    </button>
+                                </div>
+                            </td>
                         </tr>
-                    </thead>
-
-                    <tbody>
-                        @foreach (var service in serviceList)
-                        {
-                            <tr>
-                                <td>@service.ServiceName</td>
-                                <td>@service.Price.ToString("C")</td>
-                                <td>@ServiceCatalog.DescribeAges(service.AgeMin, service.AgeMax)</td>
-                                <td>@ServiceCatalog.DescribeTier(service.PrerequisiteTier)</td>
-                                <td>@(service.ProviderQualifications ?? "Not specified")</td>
-                                <td>@(service.IsAvailable ? "Available" : "Unavailable")</td>
-                                <td>
-                                    <div class="membership-actions">
-                                        <button class="edit-button"
-                                                @onclick="() => ToggleAvailability(service)">
-                                            @(service.IsAvailable ? "Make Unavailable" : "Make Available")
-                                        </button>
-
-                                        <button class="edit-button" data-focus="service-form"
-                                                @onclick="() => ShowEditForm(service)">
-                                            Edit
-                                        </button>
-
-                                        <button class="delete-button"
-                                                @onclick="() => DeleteService(service)">
-                                            Delete
-                                        </button>
-                                    </div>
-                                </td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
+                    }
+                </tbody>
+            </table>
         </div>
-    }
-
-</div>
+    </div>
+}
 
 @code {
     private bool showForm;

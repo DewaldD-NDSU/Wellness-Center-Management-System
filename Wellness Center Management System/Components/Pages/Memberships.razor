@@ -106,10 +106,10 @@
 					@foreach (var membership in membershipList)
 					{
 						<tr>
-							<td>@membership.Name</td>
+							<td class="cell-title">@membership.Name</td>
 							<td>$@membership.Price.ToString("0.##")</td>
 							<td>@membership.Description</td>
-							<td>@membership.Status</td>
+							<td><span class="badge @(membership.Status == "Active" ? "bg-success" : "bg-secondary")">@membership.Status</span></td>
 							<td>
 								<div class="membership-actions">
 									<button class="edit-button" data-focus="membership-form"

@@ -3,7 +3,11 @@
 <div class="top-row ps-3 navbar navbar-dark">
 	<div class="container-fluid">
 		<a class="navbar-brand" href="">
-			Wellness Center Management System
+			<span class="brand-mark bi-flower1" aria-hidden="true"></span>
+			<span class="brand-text">
+				<strong>Wellness Center</strong>
+				<small>Management System</small>
+			</span>
 		</a>
 	</div>
 </div>
@@ -51,7 +55,7 @@
 					@Link("trainers", "bi-person-workspace", "Trainers")
 					@if (isMember)
 					{
-						@Link("my-appointments", "bi-calendar-check", "My Appointments")
+						@Link("my-appointments", "bi-person-check", "My Appointments")
 					}
 					@Link("my-attendance", "bi-clipboard-check", "My Attendance")
 
@@ -161,7 +165,7 @@
 			</Authorized>
 
 			<NotAuthorized>
-				@Link("", "bi-house-door-fill-nav-menu", "Home", exact: true)
+				@Link("", "bi-house-door-fill", "Home", exact: true)
 				<div class="nav-heading">Visit Us</div>
 				@Link("amenities", "bi-clock", "Hours & Amenities")
 				@Link("available-memberships", "bi-card-list", "Available Memberships")

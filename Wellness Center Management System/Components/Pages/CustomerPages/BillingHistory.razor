@@ -13,11 +13,15 @@
 
 <PageTitle>Billing History</PageTitle>
 
-<h1>Billing History</h1>
-<p>
-	Your membership charges and program payments. Only you (and the front desk) can see these records.
-	Card numbers are never stored; only the card type and last four digits are shown.
-</p>
+<div class="page-header">
+	<div>
+		<h1>Billing History</h1>
+		<p>
+			Your membership charges and program payments. Only you (and the front desk) can see these records.
+			Card numbers are never stored; only the card type and last four digits are shown.
+		</p>
+	</div>
+</div>
 
 @if (isLoading)
 {
@@ -34,13 +38,13 @@ else
 		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")">@message</div>
 	}
 
-	<div class="dashboard-cards mb-3">
+	<div class="dashboard-cards">
 		<div class="dashboard-card">
 			<p>Total paid</p>
 			<h2>@totalPaid.ToString("C")</h2>
 			<span>Net of refunds</span>
 		</div>
-		<div class="dashboard-card">
+		<div class="dashboard-card @(balanceDue > 0 ? "attention" : null)">
 			<p>Balance due</p>
 			<h2>@balanceDue.ToString("C")</h2>
 			<span>@(balanceDue > 0 ? "Please see the front desk to pay" : "You're all paid up")</span>
@@ -54,11 +58,14 @@ else
 
 	@if (records.Count == 0)
 	{
-		<p>There are no charges on your account yet.</p>
+		<p class="empty-state">There are no charges on your account yet.</p>
 	}
 	else
 	{
-		<table class="table">
+		<div class="section-card">
+		<div class="section-head"><h2 class="h4">Charges and payments</h2></div>
+		<div class="table-responsive">
+		<table class="table align-middle">
 			<thead>
 				<tr>
 					<th>Date</th>
@@ -121,7 +128,7 @@ else
 					{
 						<tr>
 							<td colspan="7">
-								<div class="border rounded p-3">
+								<div id="refund-panel" class="p-2">
 									<h5>Request a refund for @(record.Description ?? "this charge")</h5>
 									<p class="mb-2">Up to @record.RefundableAmount.ToString("C") can be refunded. A manager reviews every request.</p>
 									<div class="mb-2" style="max-width: 200px;">
@@ -141,11 +148,15 @@ else
 				}
 			</tbody>
 		</table>
+		</div>
+		</div>
 	}
 
 	@if (adjustments.Count > 0)
 	{
-		<h2 class="h4">Refunds and adjustments</h2>
+		<div class="section-card">
+		<div class="section-head"><h2 class="h4">Refunds and adjustments</h2></div>
+		<div class="table-responsive">
 		<table class="table">
 			<thead>
 				<tr>
@@ -169,6 +180,8 @@ else
 				}
 			</tbody>
 		</table>
+		</div>
+		</div>
 	}
 }
 

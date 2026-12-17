@@ -12,7 +12,16 @@
 
 <PageTitle>Process Payments</PageTitle>
 
-<h1>Process Payments</h1>
+<div class="page-header">
+	<div>
+		<h1>Process Payments</h1>
+		<p>
+			Take a membership or program payment for a member. Card details are sent to the payment gateway and are never saved;
+			only the card type and last four digits are kept on the receipt.
+			<span class="badge bg-warning">Simulated gateway</span> No real card is charged.
+		</p>
+	</div>
+</div>
 
 @if (isLoading)
 {
@@ -24,12 +33,6 @@ else if (!isAllowed)
 }
 else
 {
-	<p>
-		Take a membership or program payment for a member. Card details are sent to the payment gateway and are never saved;
-		only the card type and last four digits are kept on the receipt.
-		<span class="badge bg-warning text-dark">Simulated gateway</span> No real card is charged.
-	</p>
-
 	@if (alerts.Count > 0)
 	{
 		<div class="alert alert-danger">
@@ -69,33 +72,63 @@ else
 		</div>
 	}
 
-	<div class="mb-3" style="max-width: 420px;">
-		<label class="form-label" for="search">Find a member (name or email)</label>
-		<div class="input-group">
-			<input id="search" class="form-control" @bind="searchTerm" @bind:event="oninput" @onkeydown="SearchKey" />
-			<button class="btn btn-outline-secondary" @onclick="SearchAsync">Search</button>
+	<div class="section-card">
+		<div class="section-head">
+			<div>
+				<h2 class="h4">Members</h2>
+				<p class="section-sub">Pick a member to take a payment, or filter the list by name, email or plan.</p>
+			</div>
+			<div style="min-width: 260px;">
+				<input id="member-filter" class="form-control" placeholder="Filter members" aria-label="Filter members" maxlength="100"
+					   @bind="filter" @bind:event="oninput" />
+			</div>
 		</div>
-	</div>
 
-	@if (searched && matches.Count == 0)
-	{
-		<p>No members matched that search.</p>
-	}
-	else if (matches.Count > 0)
-	{
-		<ul class="list-group mb-3" style="max-width: 420px;">
-			@foreach (var match in matches)
-			{
-				<li class="list-group-item list-group-item-action" style="cursor: pointer;" data-focus="payables-panel" @onclick="() => OpenMember(match.UserId, null)">
-					@match.Name <small class="text-muted">@AccountEmail.Display(match.Email)</small>
-				</li>
-			}
-		</ul>
-	}
+		@if (FilteredMembers.Count == 0)
+		{
+			<p class="empty-state">No members match that filter.</p>
+		}
+		else
+		{
+			<div class="table-scroll">
+				<table class="table table-sm align-middle mb-0">
+					<thead>
+						<tr><th>Member</th><th>Plan</th><th>Status</th><th class="num">Owes</th><th></th></tr>
+					</thead>
+					<tbody>
+						@foreach (var member in FilteredMembers)
+						{
+							<tr class="@(payables?.Member.UserId == member.UserId ? "table-active" : "")">
+								<td>
+									<span class="cell-title">@member.Name</span>
+									<span class="cell-sub">@AccountEmail.Display(member.Email)</span>
+								</td>
+								<td>@(member.PlanName ?? "No plan")</td>
+								<td><span class="badge @(member.Status == MemberMembershipStatus.Active ? "bg-success" : "bg-secondary")">@member.Status</span></td>
+								<td class="num">
+									@if (member.OwesAmount > 0)
+									{
+										<strong class="text-danger">@member.OwesAmount.ToString("C")</strong>
+									}
+									else
+									{
+										<span class="text-muted">&mdash;</span>
+									}
+								</td>
+								<td class="actions">
+									<button class="btn btn-sm btn-outline-primary text-nowrap" data-focus="payables-panel" @onclick="() => OpenMember(member.UserId, null)">Take payment</button>
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	</div>
 
 	@if (payables is not null)
 	{
-		<hr />
+	<div class="section-card">
 		<h2 id="payables-panel" class="h4">@payables.Member.Name</h2>
 		<p class="text-muted">
 			@if (payables.Plan is not null)
@@ -152,7 +185,7 @@ else
 		{
 			<p><strong>Amount to charge: @quote.Amount.ToString("C")</strong> <span class="text-muted">@quote.Description</span></p>
 
-			<div class="border rounded p-3 mb-3" style="max-width: 520px;">
+			<div class="profile-card" style="max-width: 520px;">
 				<h3 class="h6">Card (card reader entry)</h3>
 				<div class="mb-2">
 					<label class="form-label" for="holder">Name on card</label>
@@ -192,11 +225,12 @@ else
 		<h3 class="h5">Recent transactions</h3>
 		@if (history.Count == 0)
 		{
-			<p>No transactions yet.</p>
+			<p class="empty-state">No transactions yet.</p>
 		}
 		else
 		{
-			<table class="table">
+			<div class="table-responsive">
+			<table class="table align-middle">
 				<thead>
 					<tr><th>Date</th><th>Description</th><th>Amount</th><th>Status</th><th>Receipt</th><th></th></tr>
 				</thead>
@@ -281,7 +315,9 @@ else
 					}
 				</tbody>
 			</table>
+			</div>
 		}
+	</div>
 	}
 }
 
@@ -293,9 +329,15 @@ else
 	private int userId;
 
 	private List<FailedAlert> alerts = new();
-	private string searchTerm = string.Empty;
-	private bool searched;
-	private List<Member> matches = new();
+	private List<MemberDirectoryRow> directory = new();
+	private string filter = string.Empty;
+
+	private List<MemberDirectoryRow> FilteredMembers => string.IsNullOrWhiteSpace(filter)
+		? directory
+		: directory.Where(m =>
+			m.Name.Contains(filter.Trim(), StringComparison.OrdinalIgnoreCase)
+			|| m.Email.Contains(filter.Trim(), StringComparison.OrdinalIgnoreCase)
+			|| (m.PlanName?.Contains(filter.Trim(), StringComparison.OrdinalIgnoreCase) ?? false)).ToList();
 
 	private Payables? payables;
 	private List<BillingRecord> history = new();
@@ -340,33 +382,17 @@ else
 			if (isAllowed)
 			{
 				alerts = await BillingService.GetFailedAlertsAsync(db);
+				directory = await BillingService.GetMemberDirectoryAsync(db);
 			}
 		}
 
 		isLoading = false;
 	}
 
-	private async Task SearchKey(KeyboardEventArgs e)
-	{
-		if (e.Key == "Enter")
-		{
-			await SearchAsync();
-		}
-	}
-
-	private async Task SearchAsync()
-	{
-		await using var db = await DbFactory.CreateDbContextAsync();
-		matches = await BillingService.SearchMembersAsync(db, searchTerm);
-		searched = true;
-	}
-
 	private async Task OpenMember(int memberId, int? chargeToPay)
 	{
 		resultMessage = null;
 		adjustFor = null;
-		matches = new();
-		searched = false;
 		await LoadMemberAsync(memberId);
 
 		if (chargeToPay is int id)
@@ -390,6 +416,7 @@ else
 			.Select(a => a.TransactionId)
 			.ToListAsync()).ToHashSet();
 		alerts = await BillingService.GetFailedAlertsAsync(db);
+		directory = await BillingService.GetMemberDirectoryAsync(db);
 		quote = null;
 	}
 

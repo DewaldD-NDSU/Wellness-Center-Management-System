@@ -14,12 +14,33 @@
 
 <PageTitle>Front desk</PageTitle>
 
-<h1>Front desk</h1>
+<div class="page-header">
+	<div>
+		<h1>Front desk</h1>
+		<p>
+			Look up a member, check that their membership and waivers are in order, and let them in. You can also sell a day pass to a guest
+			under a member account and check guests in with their pass code. Every entry is recorded with your name.
+		</p>
+	</div>
+</div>
 
-<p>
-	Look up a member, check that their membership and waivers are in order, and let them in. You can also sell a day pass to a guest
-	under a member account and check guests in with their pass code. Every entry is recorded with your name.
-</p>
+<div class="dashboard-cards">
+	<div class="dashboard-card">
+		<p>Inside today</p>
+		<h2>@insideToday</h2>
+		<span>people checked in so far</span>
+	</div>
+	<div class="dashboard-card">
+		<p>Guest passes today</p>
+		<h2>@todaysPasses.Count</h2>
+		<span>@todaysPasses.Count(p => p.PassStatus == GuestDayPassStatus.Active) ready to check in</span>
+	</div>
+	<div class="dashboard-card @(todaysPasses.Any(p => p.PassStatus == GuestDayPassStatus.Pending) ? "attention" : "")">
+		<p>Awaiting payment</p>
+		<h2>@todaysPasses.Count(p => p.PassStatus == GuestDayPassStatus.Pending)</h2>
+		<span>guest passes unpaid</span>
+	</div>
+</div>
 
 @if (!string.IsNullOrEmpty(message))
 {
@@ -42,13 +63,17 @@
 	</div>
 }
 
-<div class="form-check mb-3">
-	<input class="form-check-input" type="checkbox" id="idChecked" @bind="idVerified" />
-	<label class="form-check-label" for="idChecked">I checked the person's photo ID (required for every desk check-in)</label>
+<div class="notice-bar">
+	<div class="form-check mb-0">
+		<input class="form-check-input" type="checkbox" id="idChecked" @bind="idVerified" />
+		<label class="form-check-label" for="idChecked">I checked the person's photo ID (required for every desk check-in)</label>
+	</div>
 </div>
 
-<h2 class="h4">Find a member</h2>
-<div class="input-group mb-2" style="max-width: 560px;">
+<div class="split-grid">
+<div class="section-card">
+<div class="section-head"><h2 class="h4">Member lookup</h2></div>
+<div class="input-group mb-3">
 	<input class="form-control" placeholder="Name, email, phone, card or key fob" aria-label="Search members" maxlength="100"
 		   @bind="query" @bind:event="oninput" @onkeydown="OnSearchKey" />
 	<button class="btn btn-primary" disabled="@busy" @onclick="SearchAsync">Search</button>
@@ -56,11 +81,12 @@
 
 @if (searched && results.Count == 0)
 {
-	<p>No members match that search.</p>
+	<p class="empty-state">No members match that search.</p>
 }
 else if (results.Count > 0)
 {
-	<table class="table table-sm" style="max-width: 800px;">
+	<div class="table-responsive">
+	<table class="table table-sm align-middle">
 		<thead>
 			<tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Phone</th><th scope="col">Membership</th><th scope="col"></th></tr>
 		</thead>
@@ -77,19 +103,20 @@ else if (results.Count > 0)
 			}
 		</tbody>
 	</table>
+	</div>
 }
 
 @if (compliance is not null)
 {
-	<div class="border rounded p-3 mb-4" style="max-width: 800px;">
+	<div class="profile-card mt-3">
 		<h2 class="h5">@compliance.Member.Name</h2>
-		<dl class="row mb-2">
-			<dt class="col-sm-3">Membership</dt>
-			<dd class="col-sm-9">@compliance.Member.MembershipStatus@(compliance.PlanName is null ? "" : $" ({compliance.PlanName})")</dd>
-			<dt class="col-sm-3">Card</dt>
-			<dd class="col-sm-9">@(compliance.Member.AccessCardId is null ? "None on file" : CheckInService.Mask(compliance.Member.AccessCardId))</dd>
-			<dt class="col-sm-3">Key fob</dt>
-			<dd class="col-sm-9">@(compliance.Member.KeyFobId is null ? "None on file" : CheckInService.Mask(compliance.Member.KeyFobId))</dd>
+		<dl class="kv">
+			<dt>Membership</dt>
+			<dd>@compliance.Member.MembershipStatus@(compliance.PlanName is null ? "" : $" ({compliance.PlanName})")</dd>
+			<dt>Card</dt>
+			<dd>@(compliance.Member.AccessCardId is null ? "None on file" : CheckInService.Mask(compliance.Member.AccessCardId))</dd>
+			<dt>Key fob</dt>
+			<dd>@(compliance.Member.KeyFobId is null ? "None on file" : CheckInService.Mask(compliance.Member.KeyFobId))</dd>
 		</dl>
 
 		@if (compliance.Eligible)
@@ -109,16 +136,65 @@ else if (results.Count > 0)
 			</div>
 		}
 
-		<button class="btn btn-success" disabled="@busy" @onclick="CheckInMemberAsync">Check member in</button>
-		<button class="btn btn-outline-primary" disabled="@busy" data-focus="sale-panel" @onclick="StartSale">Sell a day pass under this account</button>
-		<button class="btn btn-outline-secondary" disabled="@busy" @onclick="IssueCardAsync">Issue new card</button>
-		<button class="btn btn-outline-secondary" disabled="@busy" @onclick="IssueFobAsync">Issue new key fob</button>
+		<div class="button-row">
+			<button class="btn btn-success" disabled="@busy" @onclick="CheckInMemberAsync">Check member in</button>
+			<button class="btn btn-outline-primary" disabled="@busy" data-focus="sale-panel" @onclick="StartSale">Sell a day pass</button>
+			<button class="btn btn-outline-secondary" disabled="@busy" @onclick="IssueCardAsync">Issue new card</button>
+			<button class="btn btn-outline-secondary" disabled="@busy" @onclick="IssueFobAsync">Issue new key fob</button>
+		</div>
 	</div>
 }
+</div>
+
+<div class="section-card">
+<div class="section-head"><h2 class="h4">Guest day passes</h2></div>
+<div class="input-group mb-3">
+	<input class="form-control" placeholder="Pass code, for example GP-ABCD-2345" aria-label="Pass code" maxlength="30" @bind="passCode" />
+	<button class="btn btn-success" disabled="@busy" @onclick="CheckInCodeAsync">Check guest in</button>
+</div>
+
+@if (todaysPasses.Count == 0)
+{
+	<p class="empty-state">No guest passes for today.</p>
+}
+else
+{
+	<div class="table-responsive">
+	<table class="table table-sm align-middle">
+		<caption class="visually-hidden">Guest passes for today</caption>
+		<thead>
+			<tr><th scope="col">Guest</th><th scope="col">Code</th><th scope="col">Status</th><th scope="col">Payment</th><th scope="col"></th></tr>
+		</thead>
+		<tbody>
+			@foreach (var pass in todaysPasses)
+			{
+				<tr>
+					<td>@pass.GuestName</td>
+					<td class="font-monospace">@pass.PassCode</td>
+					<td>@pass.PassStatus</td>
+					<td>@pass.PaymentStatus</td>
+					<td class="actions">
+						@if (pass.PassStatus == GuestDayPassStatus.Active)
+						{
+							<button class="btn btn-sm btn-outline-success" disabled="@busy" @onclick="() => CheckInPassAsync(pass.PassCode)">Check in</button>
+						}
+						else if (pass.PassStatus == GuestDayPassStatus.Pending)
+						{
+							<button class="btn btn-sm btn-outline-primary" disabled="@busy" data-focus="pay-pass-panel" @onclick="() => StartPayPass(pass)">Collect payment</button>
+						}
+					</td>
+				</tr>
+			}
+		</tbody>
+	</table>
+	</div>
+}
+</div>
+</div>
 
 @if (selling && compliance is not null)
 {
-	<div id="sale-panel" class="border rounded p-3 mb-4" style="max-width: 800px;">
+	<div id="sale-panel" class="section-card">
 		<h2 class="h5">Day pass under @compliance.Member.Name's account (@Price.ToString("C"))</h2>
 		@if (!showCard)
 		{
@@ -144,7 +220,7 @@ else if (results.Count > 0)
 					<input id="sVisit" class="form-control" type="date" min="@DateTime.Today.ToString("yyyy-MM-dd")" @bind="guestVisit" />
 				</div>
 			</div>
-			<div class="border rounded p-2 mb-2 small bg-light">@GuestPassService.WaiverText</div>
+			<div class="notice-bar small">@GuestPassService.WaiverText</div>
 			<div class="form-check mb-2">
 				<input class="form-check-input" type="checkbox" id="sWaiver" @bind="guestWaiver" />
 				<label class="form-check-label" for="sWaiver">The guest has read and accepts the waiver.</label>
@@ -165,61 +241,25 @@ else if (results.Count > 0)
 
 @if (payingPass is not null)
 {
-	<div id="pay-pass-panel" class="border rounded p-3 mb-4" style="max-width: 800px;">
+	<div id="pay-pass-panel" class="section-card">
 		<h2 class="h5">Collect payment for @payingPass.GuestName's pass (@payingPass.Amount.ToString("C"))</h2>
 		<CardForm Card="card" Busy="busy" SubmitLabel="@($"Charge {payingPass.Amount:C}")" Submit="PayPassAsync" Cancel="CancelPayPass" />
 	</div>
 }
 
-<h2 class="h4">Guest day passes</h2>
-<div class="input-group mb-2" style="max-width: 560px;">
-	<input class="form-control" placeholder="Pass code, for example GP-ABCD-2345" aria-label="Pass code" maxlength="30" @bind="passCode" />
-	<button class="btn btn-success" disabled="@busy" @onclick="CheckInCodeAsync">Check guest in</button>
+<div class="section-card">
+<div class="section-head">
+	<h2 class="h4">Today's entries</h2>
+	<span class="text-muted">@insideToday people so far</span>
 </div>
-
-@if (todaysPasses.Count == 0)
-{
-	<p>No guest passes for today.</p>
-}
-else
-{
-	<table class="table table-sm" style="max-width: 900px;">
-		<caption class="visually-hidden">Guest passes for today</caption>
-		<thead>
-			<tr><th scope="col">Guest</th><th scope="col">Code</th><th scope="col">Status</th><th scope="col">Payment</th><th scope="col"></th></tr>
-		</thead>
-		<tbody>
-			@foreach (var pass in todaysPasses)
-			{
-				<tr>
-					<td>@pass.GuestName</td>
-					<td class="font-monospace">@pass.PassCode</td>
-					<td>@pass.PassStatus</td>
-					<td>@pass.PaymentStatus</td>
-					<td>
-						@if (pass.PassStatus == GuestDayPassStatus.Active)
-						{
-							<button class="btn btn-sm btn-outline-success" disabled="@busy" @onclick="() => CheckInPassAsync(pass.PassCode)">Check in</button>
-						}
-						else if (pass.PassStatus == GuestDayPassStatus.Pending)
-						{
-							<button class="btn btn-sm btn-outline-primary" disabled="@busy" data-focus="pay-pass-panel" @onclick="() => StartPayPass(pass)">Collect payment</button>
-						}
-					</td>
-				</tr>
-			}
-		</tbody>
-	</table>
-}
-
-<h2 class="h4 mt-4">Today's entries <small class="text-muted fs-6">(@insideToday people so far)</small></h2>
 @if (recent.Count == 0)
 {
-	<p>Nobody has been through the door today.</p>
+	<p class="empty-state">Nobody has been through the door today.</p>
 }
 else
 {
-	<table class="table table-sm" style="max-width: 900px;">
+	<div class="table-responsive">
+	<table class="table table-sm align-middle">
 		<thead>
 			<tr><th scope="col">Time</th><th scope="col">Person</th><th scope="col">Used</th><th scope="col">Where</th><th scope="col">Result</th></tr>
 		</thead>
@@ -245,7 +285,9 @@ else
 			}
 		</tbody>
 	</table>
+	</div>
 }
+</div>
 
 @code {
 	private int staffId;

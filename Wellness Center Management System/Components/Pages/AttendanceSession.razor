@@ -12,7 +12,7 @@
 
 <PageTitle>Record Attendance</PageTitle>
 
-<p><a href="attendance">&larr; All sessions</a></p>
+<p><a href="attendance" class="btn btn-sm btn-outline-secondary">&larr; All sessions</a></p>
 
 @if (isLoading)
 {
@@ -29,18 +29,22 @@ else if (!canOrganize)
 }
 else
 {
-	<h1>
-		@service.ServiceName
-		@if (isYouth)
-		{
-			<span class="badge bg-info text-dark fs-6 align-middle">Youth program</span>
-		}
-	</h1>
-	<p>
-		@session.StartTime.ToString("dddd, MMMM d, yyyy"), @session.StartTime.ToString("h:mm tt") &ndash; @session.EndTime.ToString("h:mm tt")
-		&middot; @session.RoomLocation
-		&middot; Organizer: @instructorName
-	</p>
+	<div class="page-header">
+		<div>
+			<h1>
+				@service.ServiceName
+				@if (isYouth)
+				{
+					<span class="badge bg-info fs-6 align-middle">Youth program</span>
+				}
+			</h1>
+			<p>
+				@session.StartTime.ToString("dddd, MMMM d, yyyy"), @session.StartTime.ToString("h:mm tt") &ndash; @session.EndTime.ToString("h:mm tt")
+				&middot; @session.RoomLocation
+				&middot; Organizer: @instructorName
+			</p>
+		</div>
+	</div>
 
 	@if (!string.IsNullOrEmpty(message))
 	{
@@ -56,11 +60,23 @@ else
 		</div>
 	}
 
-	<p>
-		<strong>Registered:</strong> @registeredCount of @session.MaxCapacity spots
-		&middot; <strong>Present/late:</strong> @attendedCount
-		&middot; <strong>Utilization:</strong> @(session.MaxCapacity == 0 ? 0 : Math.Round(100.0 * attendedCount / session.MaxCapacity, 1))%
-	</p>
+	<div class="dashboard-cards">
+		<div class="dashboard-card">
+			<p>Registered</p>
+			<h2>@registeredCount</h2>
+			<span>of @session.MaxCapacity spots</span>
+		</div>
+		<div class="dashboard-card">
+			<p>Present or late</p>
+			<h2>@attendedCount</h2>
+			<span>recorded so far</span>
+		</div>
+		<div class="dashboard-card">
+			<p>Utilization</p>
+			<h2>@(session.MaxCapacity == 0 ? 0 : Math.Round(100.0 * attendedCount / session.MaxCapacity, 1))%</h2>
+			<span>of capacity</span>
+		</div>
+	</div>
 
 	@if (isYouth)
 	{
@@ -88,12 +104,15 @@ else
 		</div>
 	}
 
+	<div class="section-card">
+	<div class="section-head"><h2 class="h4">Roster</h2></div>
 	@if (rows.Count == 0)
 	{
-		<p>Nobody is registered for this session yet.</p>
+		<p class="empty-state">Nobody is registered for this session yet.</p>
 	}
 	else
 	{
+		<div class="table-responsive">
 		<table class="table align-middle">
 			<thead>
 				<tr>
@@ -131,7 +150,7 @@ else
 						<td>
 							@if (row.Entry.IsUnregistered)
 							{
-								<span class="badge bg-warning text-dark">Unregistered</span>
+								<span class="badge bg-warning">Unregistered</span>
 							}
 							else
 							{
@@ -154,10 +173,11 @@ else
 				}
 			</tbody>
 		</table>
+		</div>
 
 		@if (windowOpen)
 		{
-			<div class="d-flex gap-2 mb-4">
+			<div class="button-row">
 				<button type="button" class="btn btn-primary" disabled="@isSaving" @onclick="SaveAsync">
 					@(isSaving ? "Saving..." : "Save attendance")
 				</button>
@@ -165,18 +185,19 @@ else
 			</div>
 		}
 	}
+	</div>
 
 	@if (windowOpen)
 	{
-		<div class="profile-card">
-			<h3>Add an unregistered participant</h3>
-			<p class="text-muted">
+		<div class="section-card">
+			<div class="section-head"><h2 class="h4">Add an unregistered participant</h2></div>
+			<p class="section-sub">
 				@(isYouth
 					? "Find a child who showed up without being registered. They'll be flagged as unregistered."
 					: "Find a member who showed up without being registered. They'll be flagged as unregistered.")
 			</p>
 
-			<div class="d-flex gap-2 mb-2" style="max-width: 480px;">
+			<div class="input-group mb-2" style="max-width: 480px;">
 				<input class="form-control" placeholder="Search by name or email" @bind="searchTerm" @bind:event="oninput"
 					   @onkeydown="OnSearchKey" />
 				<button type="button" class="btn btn-outline-primary" @onclick="SearchAsync">Search</button>

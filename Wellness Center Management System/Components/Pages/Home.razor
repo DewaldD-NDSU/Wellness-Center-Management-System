@@ -8,37 +8,40 @@
 		<p>Taking you to your dashboard...</p>
 	</Authorized>
 	<NotAuthorized>
-		<div class="py-4">
+		<div class="hero">
 			<h1>Welcome to the Wellness Center</h1>
 			<p class="lead">Classes, trainers, and facilities for the whole household.</p>
 
-			<div class="d-flex flex-wrap gap-2 mb-4">
+			<div class="d-flex flex-wrap gap-2">
 				<a class="btn btn-primary" href="login">Log in</a>
-				<a class="btn btn-outline-primary" href="register">Sign up</a>
-				<a class="btn btn-outline-secondary" href="guest-registration">Get a guest day pass</a>
+				<a class="btn btn-outline-light" href="register">Sign up</a>
+				<a class="btn btn-outline-light" href="guest-registration">Get a guest day pass</a>
 			</div>
+		</div>
 
-			<div class="row g-3">
-				<div class="col-md-4">
-					<div class="card h-100"><div class="card-body">
-						<h5 class="card-title">Hours &amp; amenities</h5>
-						<p class="card-text">See when we are open and what is available.</p>
-						<a href="amenities">View hours</a>
-					</div></div>
+		<div class="row g-3">
+			<div class="col-md-4">
+				<div class="feature-card">
+					<span class="feature-icon bi bi-clock" aria-hidden="true"></span>
+					<h2>Hours &amp; amenities</h2>
+					<p>See when we are open and what is available.</p>
+					<a href="amenities">View hours</a>
 				</div>
-				<div class="col-md-4">
-					<div class="card h-100"><div class="card-body">
-						<h5 class="card-title">Membership plans</h5>
-						<p class="card-text">Compare plans and find the one that fits.</p>
-						<a href="available-memberships">View plans</a>
-					</div></div>
+			</div>
+			<div class="col-md-4">
+				<div class="feature-card">
+					<span class="feature-icon bi bi-card-list" aria-hidden="true"></span>
+					<h2>Membership plans</h2>
+					<p>Compare plans and find the one that fits.</p>
+					<a href="available-memberships">View plans</a>
 				</div>
-				<div class="col-md-4">
-					<div class="card h-100"><div class="card-body">
-						<h5 class="card-title">Already a member?</h5>
-						<p class="card-text">Check in with your card, key fob or digital ID.</p>
-						<a href="entrance">Entrance reader</a>
-					</div></div>
+			</div>
+			<div class="col-md-4">
+				<div class="feature-card">
+					<span class="feature-icon bi bi-box-arrow-in-right" aria-hidden="true"></span>
+					<h2>Already a member?</h2>
+					<p>Check in with your card, key fob or digital ID.</p>
+					<a href="entrance">Entrance reader</a>
 				</div>
 			</div>
 		</div>

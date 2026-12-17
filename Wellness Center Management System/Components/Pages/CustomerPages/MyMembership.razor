@@ -107,8 +107,10 @@ else if (overview is not null)
 		}
 		else if (overview.OpenRequest is null || overview.OpenRequest.Status == MembershipRequestStatus.InEffect)
 		{
+			<div class="section-card">
+			<div class="section-head">
 			<h2 class="h4">What would you like to do?</h2>
-			<div class="btn-group mb-3" role="group">
+			<div class="btn-group" role="group">
 				@if (member.MembershipStatus == MemberMembershipStatus.Active && overview.OpenRequest is null)
 				{
 					<button class="btn @ModeClass(Mode.Hold)" @onclick="() => ChooseAsync(Mode.Hold)">Put on hold</button>
@@ -119,10 +121,11 @@ else if (overview is not null)
 					<button class="btn @ModeClass(Mode.Cancel)" @onclick="() => ChooseAsync(Mode.Cancel)">Cancel membership</button>
 				}
 			</div>
+			</div>
 
 			@if (mode == Mode.Hold)
 			{
-				<div class="border rounded p-3 mb-3" style="max-width: 640px;">
+				<div class="mode-panel" style="max-width: 640px;">
 					<h3 class="h5">Request a membership hold</h3>
 					<p class="text-muted">
 						A hold pauses your dues and your contract term for @MembershipPolicy.HoldMinDays to @MembershipPolicy.HoldMaxDays days
@@ -154,66 +157,59 @@ else if (overview is not null)
 			}
 			else if (mode == Mode.Change)
 			{
-				<div class="border rounded p-3 mb-3">
+				<div class="mode-panel">
 					<h3 class="h5">Change your plan</h3>
 					<p class="text-muted">
 						Upgrades start today, and you pay the difference for the rest of the current billing period.
 						Moving to a lower plan starts with your next bill.
 					</p>
-					<table class="table align-middle">
-						<thead>
-							<tr>
-								<th></th>
-								<th>Plan</th>
-								<th>Price</th>
-								<th>Per month</th>
-								<th>Compared with yours</th>
-								<th>Minimum term</th>
-								<th>Includes</th>
-							</tr>
-						</thead>
-						<tbody>
-							@foreach (var option in options)
-							{
-								var plan = option.Plan;
-								var isCurrent = plan.PlanId == overview.Plan.PlanId;
-								<tr class="@(selectedPlanId == plan.PlanId ? "table-active" : null)">
-									<td>
-										@if (!isCurrent)
-										{
-											<input type="radio" name="plan" class="form-check-input" id="plan-@plan.PlanId"
-												   checked="@(selectedPlanId == plan.PlanId)" @onchange="() => SelectPlanAsync(plan.PlanId)" />
-										}
-									</td>
-									<td><label for="plan-@plan.PlanId">@plan.PlanName</label> @if (isCurrent) { <span class="badge bg-secondary">Current</span> }</td>
-									<td>@plan.Price.ToString("C") <small class="text-muted">@plan.BillingFrequency.ToString().ToLowerInvariant()</small></td>
-									<td>@option.MonthlyEquivalent.ToString("C")</td>
-									<td>
-										@if (isCurrent)
-										{
-											<span class="text-muted">—</span>
-										}
-										else
-										{
-											<span class="@(option.MonthlyDifference > 0 ? "text-danger" : option.MonthlyDifference < 0 ? "text-success" : "text-muted")">
-												@(option.MonthlyDifference == 0 ? "Same price" : $"{(option.MonthlyDifference > 0 ? "+" : "-")}{Math.Abs(option.MonthlyDifference):C} / month")
-											</span>
-											<span class="badge @(option.Kind == PlanChangeKind.Upgrade ? "bg-success" : option.Kind == PlanChangeKind.Downgrade ? "bg-warning text-dark" : "bg-secondary")">@option.Kind</span>
-										}
-									</td>
-									<td>@(plan.MinimumCommitmentMonths == 0 ? "None" : $"{plan.MinimumCommitmentMonths} months")</td>
-									<td>
-										<small>
-											@foreach (var benefit in plan.IncludedBenefits)
-											{
-												<span class="d-block">@benefit @if (!isCurrent && !overview.Plan.CheckEntitlement(benefit)) { <span class="badge bg-success">not in your plan</span> }</span>
-											}
-										</small>
-									</td>
-								</tr>
-							}
-						</tbody>
-					</table>
+					<div class="plan-grid">
+						@foreach (var option in options)
+						{
+							var plan = option.Plan;
+							var isCurrent = plan.PlanId == overview.Plan.PlanId;
+							var isSelected = selectedPlanId == plan.PlanId;
+							<div class="plan-card @(isCurrent ? "current" : null) @(isSelected ? "selected" : null)">
+								<div class="plan-head">
+									<h3>@plan.PlanName</h3>
+									@if (isCurrent)
+									{
+										<span class="badge bg-secondary">Current plan</span>
+									}
+									else
+									{
+										<span class="badge @(option.Kind == PlanChangeKind.Upgrade ? "bg-success" : option.Kind == PlanChangeKind.Downgrade ? "bg-warning" : "bg-secondary")">@option.Kind</span>
+									}
+								</div>
+								<p class="plan-price">@plan.Price.ToString("C") <small>/ @plan.BillingFrequency.ToString().ToLowerInvariant()</small></p>
+								<p class="plan-note">
+									@option.MonthlyEquivalent.ToString("C") per month &middot; @(plan.MinimumCommitmentMonths == 0 ? "no minimum term" : $"{plan.MinimumCommitmentMonths}-month minimum term")
+								</p>
+								@if (!isCurrent)
+								{
+									<p class="plan-note">
+										<strong class="@(option.MonthlyDifference > 0 ? "text-danger" : option.MonthlyDifference < 0 ? "text-success" : "text-muted")">
+											@(option.MonthlyDifference == 0 ? "Same price as your plan" : $"{(option.MonthlyDifference > 0 ? "+" : "-")}{Math.Abs(option.MonthlyDifference):C} / month compared with yours")
+										</strong>
+									</p>
+								}
+								<ul class="plan-features">
+									@foreach (var benefit in plan.IncludedBenefits)
+									{
+										<li>@benefit @if (!isCurrent && !overview.Plan.CheckEntitlement(benefit)) { <span class="badge bg-success">new for you</span> }</li>
+									}
+								</ul>
+								@if (!isCurrent)
+								{
+									<div class="plan-foot">
+										<button type="button" class="btn @(isSelected ? "btn-primary" : "btn-outline-primary")" @onclick="() => SelectPlanAsync(plan.PlanId)">
+											@(isSelected ? "Selected" : "Choose this plan")
+										</button>
+									</div>
+								}
+							</div>
+						}
+					</div>
 
 					@if (assessment is not null && selectedPlanId is not null)
 					{
@@ -248,7 +244,7 @@ else if (overview is not null)
 			}
 			else if (mode == Mode.Cancel)
 			{
-				<div class="border rounded p-3 mb-3" style="max-width: 640px;">
+				<div class="mode-panel" style="max-width: 640px;">
 					<h3 class="h5">Request cancellation</h3>
 					<p class="text-muted">Cancelling stops recurring billing and makes your membership inactive on the date you choose.</p>
 					@if (overview.DependentCount > 0)
@@ -280,6 +276,7 @@ else if (overview is not null)
 					}
 				</div>
 			}
+			</div>
 		}
 		else if (overview.OpenRequest is not null)
 		{
@@ -289,7 +286,9 @@ else if (overview is not null)
 
 	@if (overview.History.Count > 0)
 	{
-		<h2 class="h4 mt-4">Request history</h2>
+		<div class="section-card">
+		<div class="section-head"><h2 class="h4">Request history</h2></div>
+		<div class="table-responsive">
 		<table class="table">
 			<thead>
 				<tr><th>Requested</th><th>Type</th><th>Details</th><th>Status</th><th>Decision</th></tr>
@@ -319,6 +318,8 @@ else if (overview is not null)
 				}
 			</tbody>
 		</table>
+		</div>
+		</div>
 	}
 }
 

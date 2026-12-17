@@ -12,7 +12,35 @@
 
 <PageTitle>Attendance</PageTitle>
 
-<h1>Class &amp; Program Attendance</h1>
+<div class="page-header">
+	<div>
+		<h1>Class &amp; Program Attendance</h1>
+		@if (!isLoading)
+		{
+			<p>
+				@if (isAdmin)
+				{
+					<span>As a manager you can record attendance for every session.</span>
+				}
+				else
+				{
+					<span>These are the classes and programs you organize. Only the organizer of a session can record its attendance.</span>
+				}
+			</p>
+		}
+	</div>
+	@if (!isLoading)
+	{
+		<div style="min-width: 200px;">
+			<label for="audience" class="form-label">Show</label>
+			<select id="audience" class="form-select" @bind="audienceFilter">
+				<option value="all">All programs</option>
+				<option value="adult">Adult classes</option>
+				<option value="youth">Youth programs</option>
+			</select>
+		</div>
+	}
+</div>
 
 @if (isLoading)
 {
@@ -20,18 +48,7 @@
 }
 else
 {
-	<p>
-		@if (isAdmin)
-		{
-			<span>As a manager you can record attendance for every session.</span>
-		}
-		else
-		{
-			<span>These are the classes and programs you organize. Only the organizer of a session can record its attendance.</span>
-		}
-	</p>
-
-	<div class="dashboard-cards mb-3">
+	<div class="dashboard-cards">
 		<div class="dashboard-card">
 			<p>Attended (30 days)</p>
 			<h2>@utilization.Attended.ToString("N0")</h2>
@@ -49,46 +66,51 @@ else
 		</div>
 	</div>
 
-	<div class="mb-3" style="max-width: 260px;">
-		<label for="audience" class="form-label">Show</label>
-		<select id="audience" class="form-select" @bind="audienceFilter">
-			<option value="all">All programs</option>
-			<option value="adult">Adult classes</option>
-			<option value="youth">Youth programs</option>
-		</select>
+	<div class="section-card">
+		<div class="section-head">
+			<div>
+				<h2 class="h4">Ready to record</h2>
+				<p class="section-sub">Recording opens an hour before a session starts and stays open for a week after it ends.</p>
+			</div>
+		</div>
+		@if (Recordable.Count == 0)
+		{
+			<p class="empty-state">No sessions are open for attendance right now.</p>
+		}
+		else
+		{
+			@SessionTable(Recordable, "Take attendance")
+		}
 	</div>
 
-	<h3>Ready to record</h3>
-	<p class="text-muted">Recording opens an hour before a session starts and stays open for a week after it ends.</p>
-	@if (Recordable.Count == 0)
-	{
-		<p>No sessions are open for attendance right now.</p>
-	}
-	else
-	{
-		@SessionTable(Recordable, "Take attendance")
-	}
+	<div class="section-card">
+		<div class="section-head"><h2 class="h4">Upcoming</h2></div>
+		@if (Upcoming.Count == 0)
+		{
+			<p class="empty-state">No other upcoming sessions in the next week.</p>
+		}
+		else
+		{
+			@SessionTable(Upcoming, "View")
+		}
+	</div>
 
-	<h3 class="mt-4">Upcoming</h3>
-	@if (Upcoming.Count == 0)
-	{
-		<p>No other upcoming sessions in the next week.</p>
-	}
-	else
-	{
-		@SessionTable(Upcoming, "View")
-	}
-
-	<h3 class="mt-4">Attendance history</h3>
-	<p class="text-muted">Sessions from the last 30 days.</p>
-	@if (History.Count == 0)
-	{
-		<p>No past sessions.</p>
-	}
-	else
-	{
-		@SessionTable(History, "View / edit")
-	}
+	<div class="section-card">
+		<div class="section-head">
+			<div>
+				<h2 class="h4">Attendance history</h2>
+				<p class="section-sub">Sessions from the last 30 days.</p>
+			</div>
+		</div>
+		@if (History.Count == 0)
+		{
+			<p class="empty-state">No past sessions.</p>
+		}
+		else
+		{
+			@SessionTable(History, "View / edit")
+		}
+	</div>
 }
 
 @code {
@@ -115,7 +137,7 @@ else
 	private List<SessionAttendanceSummary> History =>
 		Filtered.Where(s => s.End < DateTime.Now).OrderByDescending(s => s.Start).ToList();
 
-	private RenderFragment SessionTable(List<SessionAttendanceSummary> rows, string action) => @<table class="table">
+	private RenderFragment SessionTable(List<SessionAttendanceSummary> rows, string action) => @<div class="table-responsive"><table class="table align-middle">
 		<thead>
 			<tr>
 				<th>Program</th>
@@ -125,12 +147,12 @@ else
 				{
 					<th>Organizer</th>
 				}
-				<th>Registered</th>
-				<th>Present</th>
-				<th>Late</th>
-				<th>Absent</th>
-				<th>No-show</th>
-				<th>Unregistered</th>
+				<th class="num">Registered</th>
+				<th class="num">Present</th>
+				<th class="num">Late</th>
+				<th class="num">Absent</th>
+				<th class="num">No-show</th>
+				<th class="num">Unregistered</th>
 				<th></th>
 			</tr>
 		</thead>
@@ -139,29 +161,29 @@ else
 			{
 				<tr>
 					<td>
-						@row.ServiceName
+						<span class="cell-title">@row.ServiceName</span>
 						@if (row.IsYouth)
 						{
-							<span class="badge bg-info text-dark ms-1">Youth</span>
+							<span class="badge bg-info ms-1">Youth</span>
 						}
 					</td>
-					<td>@row.Start.ToString("ddd, MMM d, h:mm tt")</td>
+					<td class="text-nowrap">@row.Start.ToString("ddd, MMM d, h:mm tt")</td>
 					<td>@row.Room</td>
 					@if (isAdmin)
 					{
 						<td>@row.InstructorName</td>
 					}
-					<td>@row.Registered</td>
-					<td>@row.Present</td>
-					<td>@row.Late</td>
-					<td>@row.Absent</td>
-					<td>@row.NoShow</td>
-					<td>@row.Unregistered</td>
-					<td class="text-end"><a href="attendance/@row.SessionId" class="btn btn-sm btn-primary">@action</a></td>
+					<td class="num">@row.Registered</td>
+					<td class="num">@row.Present</td>
+					<td class="num">@row.Late</td>
+					<td class="num">@row.Absent</td>
+					<td class="num">@row.NoShow</td>
+					<td class="num">@row.Unregistered</td>
+					<td class="text-end"><a href="attendance/@row.SessionId" class="btn btn-sm btn-primary text-nowrap">@action</a></td>
 				</tr>
 			}
 		</tbody>
-	</table>;
+	</table></div>;
 
 	protected override async Task OnInitializedAsync()
 	{

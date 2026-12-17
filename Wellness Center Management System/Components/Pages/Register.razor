@@ -15,9 +15,10 @@
 
 <PageTitle>Sign up</PageTitle>
 
+<div class="auth-page">
 <h1>Sign up</h1>
 
-<div style="max-width: 400px;">
+<div class="auth-panel">
 	@if (errorMessage is not null)
 	{
 		<div class="alert alert-danger">@errorMessage</div>
@@ -72,10 +73,11 @@
 		<button type="submit" class="btn btn-primary">Sign up</button>
 	</EditForm>
 
-	<p class="mt-3">
+	<p class="auth-switch">
 		Already have an account?
 		<a href="@LoginUrl">Log in</a>
 	</p>
+</div>
 </div>
 
 @* Opened by the #terms link above via the CSS :target selector, so it works on this statically rendered page. *@

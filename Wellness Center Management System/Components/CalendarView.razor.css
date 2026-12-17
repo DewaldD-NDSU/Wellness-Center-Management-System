@@ -11,7 +11,7 @@
     flex-wrap: wrap;
     gap: .25rem 1rem;
     font-size: .8rem;
-    color: #6c757d;
+    color: var(--wc-muted);
     margin-left: auto;
 }
 
@@ -23,8 +23,8 @@
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
     min-width: 640px;
-    border-top: 1px solid #dee2e6;
-    border-left: 1px solid #dee2e6;
+    border-top: 1px solid var(--wc-border);
+    border-left: 1px solid var(--wc-border);
 }
 
 .wc-cal-head {
@@ -32,9 +32,9 @@
     text-align: center;
     font-size: .8rem;
     font-weight: 600;
-    background: #f8f9fa;
-    border-right: 1px solid #dee2e6;
-    border-bottom: 1px solid #dee2e6;
+    background: var(--wc-surface-alt);
+    border-right: 1px solid var(--wc-border);
+    border-bottom: 1px solid var(--wc-border);
 }
 
 .wc-cal-cell {
@@ -43,17 +43,17 @@
     overflow: hidden;
     cursor: pointer;
     background: #fff;
-    border-right: 1px solid #dee2e6;
-    border-bottom: 1px solid #dee2e6;
+    border-right: 1px solid var(--wc-border);
+    border-bottom: 1px solid var(--wc-border);
 }
 
 .wc-cal-cell.other {
-    background: #f8f9fa;
-    color: #adb5bd;
+    background: var(--wc-surface-alt);
+    color: var(--wc-faint);
 }
 
 .wc-cal-cell.selected {
-    outline: 2px solid #0d6efd;
+    outline: 2px solid var(--wc-primary);
     outline-offset: -2px;
 }
 
@@ -67,7 +67,7 @@
 }
 
 .wc-cal-cell.today .wc-cal-num {
-    background: #0d6efd;
+    background: var(--wc-primary);
     color: #fff;
     border-radius: 50%;
 }
@@ -97,7 +97,7 @@
     padding: 0 .3rem;
     border: 0;
     background: none;
-    color: #0d6efd;
+    color: var(--wc-primary);
     font-size: .72rem;
 }
 
@@ -113,12 +113,12 @@
     border-radius: 50%;
 }
 
-.wc-ev-primary { background: #0d6efd; }
-.wc-ev-success { background: #198754; }
-.wc-ev-danger { background: #dc3545; }
-.wc-ev-secondary { background: #6c757d; }
-.wc-ev-warning { background: #ffc107; color: #000; }
-.wc-ev-info { background: #0dcaf0; color: #000; }
+.wc-ev-primary { background: var(--wc-primary); }
+.wc-ev-success { background: var(--wc-success); }
+.wc-ev-danger { background: var(--wc-danger); }
+.wc-ev-secondary { background: #7a8b87; }
+.wc-ev-warning { background: var(--wc-warning); color: #2b1d00; }
+.wc-ev-info { background: var(--wc-info); color: #fff; }
 
 .wc-muted {
     opacity: .6;

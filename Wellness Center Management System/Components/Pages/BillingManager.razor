@@ -12,7 +12,18 @@
 
 <PageTitle>Recurring Billing</PageTitle>
 
-<h1>Recurring Billing</h1>
+<div class="page-header">
+	<div>
+		<h1>Recurring Billing</h1>
+		<p>Each schedule follows the agreement a member signed up with (amount and how often).</p>
+	</div>
+	@if (!isLoading && isManager)
+	{
+		<button class="btn btn-primary" disabled="@isBusy" @onclick="() => RunAsync(null)">
+			@(isBusy ? "Running..." : $"Run billing now ({schedules.Count(s => s.IsDue)} due)")
+		</button>
+	}
+</div>
 
 @if (isLoading)
 {
@@ -24,9 +35,9 @@ else if (!isManager)
 }
 else
 {
-	<p>
-		Each schedule follows the agreement a member signed up with (amount and how often). Running billing charges every schedule that is due, once each.
-		<span class="badge bg-warning text-dark">Simulated gateway</span>
+	<p class="section-sub">
+		Running billing charges every schedule that is due, once each.
+		<span class="badge bg-warning">Simulated gateway</span>
 	</p>
 
 	@if (!string.IsNullOrEmpty(message))
@@ -34,7 +45,7 @@ else
 		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")">@message</div>
 	}
 
-	<div class="dashboard-cards mb-3">
+	<div class="dashboard-cards">
 		<div class="dashboard-card">
 			<p>Active schedules</p>
 			<h2>@schedules.Count(s => s.Schedule.Status == BillingScheduleStatus.Active)</h2>
@@ -57,18 +68,16 @@ else
 		</div>
 	</div>
 
-	<button class="btn btn-primary mb-3" disabled="@isBusy" @onclick="() => RunAsync(null)">
-		@(isBusy ? "Running..." : $"Run billing now ({schedules.Count(s => s.IsDue)} due)")
-	</button>
-
-	<h2 class="h4">Billing schedules</h2>
+	<div class="section-card">
+	<div class="section-head"><h2 class="h4">Billing schedules</h2></div>
 	@if (schedules.Count == 0)
 	{
 		<p>No schedules yet. Enroll a member below.</p>
 	}
 	else
 	{
-		<table class="table">
+		<div class="table-responsive">
+		<table class="table align-middle">
 			<thead>
 				<tr>
 					<th>Member</th>
@@ -158,9 +167,12 @@ else
 				}
 			</tbody>
 		</table>
+		</div>
 	}
+	</div>
 
-	<h2 class="h4">Enroll a member</h2>
+	<div class="section-card">
+	<div class="section-head"><h2 class="h4">Enroll a member</h2></div>
 	@if (enrollable.Count == 0)
 	{
 		<p>Every member with a plan already has a schedule.</p>
@@ -186,8 +198,10 @@ else
 			<button class="btn btn-outline-primary" disabled="@(enrollMemberId == 0)" @onclick="StartEnroll">Continue</button>
 		</div>
 	}
+	</div>
 
-	<h2 class="h4">Outstanding balances</h2>
+	<div class="section-card">
+	<div class="section-head"><h2 class="h4">Outstanding balances</h2></div>
 	@if (balances.Count == 0)
 	{
 		<p>No member owes anything.</p>
@@ -212,8 +226,10 @@ else
 			</tbody>
 		</table>
 	}
+	</div>
 
-	<h2 class="h4">Failed payments</h2>
+	<div class="section-card">
+	<div class="section-head"><h2 class="h4">Failed payments</h2></div>
 	@if (alerts.Count == 0)
 	{
 		<p>No unacknowledged failed payments.</p>
@@ -239,6 +255,7 @@ else
 			</tbody>
 		</table>
 	}
+	</div>
 }
 
 @code {

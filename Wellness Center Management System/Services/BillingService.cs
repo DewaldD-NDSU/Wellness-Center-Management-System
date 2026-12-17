@@ -45,6 +45,9 @@ namespace Wellness_Center_Management_System.Services
 
     public sealed record FailedAlert(BillingRecord Record, string MemberName);
 
+    public sealed record MemberDirectoryRow(
+        int UserId, string Name, string Email, MemberMembershipStatus Status, string? PlanName, decimal OwesAmount);
+
     // Who may see and change financial records. Decided on the server from the signed-in account, never from the browser.
     public static class BillingAccess
     {
@@ -464,19 +467,20 @@ namespace Wellness_Center_Management_System.Services
             }
         }
 
-        public static async Task<List<Member>> SearchMembersAsync(WellnessCenterContext db, string term)
+        // Every member with their plan and what they currently owe, so the desk can pick someone instead of searching.
+        public static async Task<List<MemberDirectoryRow>> GetMemberDirectoryAsync(WellnessCenterContext db)
         {
-            term = term.Trim();
-            if (term.Length < 2)
-            {
-                return new List<Member>();
-            }
+            var owed = (await GetOutstandingAsync(db)).ToDictionary(o => o.MemberId, o => o.TotalDue);
 
-            return await db.Members.AsNoTracking()
-                .Where(m => m.Name.Contains(term) || m.Email.Contains(term))
+            var members = await db.Members.AsNoTracking()
+                .Include(m => m.MembershipPlan)
                 .OrderBy(m => m.Name)
-                .Take(10)
                 .ToListAsync();
+
+            return members
+                .Select(m => new MemberDirectoryRow(
+                    m.UserId, m.Name, m.Email, m.MembershipStatus, m.MembershipPlan?.PlanName, owed.GetValueOrDefault(m.UserId)))
+                .ToList();
         }
 
         internal static string Truncate(string value, int length) => value.Length <= length ? value : value[..length];
