@@ -5,18 +5,19 @@ using Wellness_Center_Management_System.Models;
 namespace Wellness_Center_Management_System.Services
 {
     // The facility's membership rules in one place, so the pages and the services can't drift apart.
+    // The numbers are administrator settings (see SettingCatalog); these read the values in force right now.
     public static class MembershipPolicy
     {
-        public const int HoldMinDays = 7;
-        public const int HoldMaxDays = 90;
+        public static int HoldMinDays => FacilityRules.Int(SettingCatalog.HoldMinDays);
+        public static int HoldMaxDays => FacilityRules.Int(SettingCatalog.HoldMaxDays);
         // Longer holds need a manager's approval.
-        public const int HoldAutoApproveDays = 30;
+        public static int HoldAutoApproveDays => FacilityRules.Int(SettingCatalog.HoldAutoApproveDays);
         // Total days of hold a member can use in any 12 months.
-        public const int HoldYearlyLimitDays = 90;
-        // Holds open up after the first month of a contract.
-        public const int HoldMinMembershipDays = 30;
+        public static int HoldYearlyLimitDays => FacilityRules.Int(SettingCatalog.HoldYearlyLimitDays);
+        // Holds open up after the first stretch of a contract.
+        public static int HoldMinMembershipDays => FacilityRules.Int(SettingCatalog.HoldMinMembershipDays);
         // How far ahead a hold or cancellation can be dated.
-        public const int MaxDaysAhead = 60;
+        public static int MaxDaysAhead => FacilityRules.Int(SettingCatalog.ChangeMaxDaysAhead);
 
         public static decimal MonthlyEquivalent(decimal price, PlanBillingFrequency frequency) => Math.Round(frequency switch
         {

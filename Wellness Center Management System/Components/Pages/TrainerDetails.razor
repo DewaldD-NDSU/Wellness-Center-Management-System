@@ -243,6 +243,10 @@ else
 					"This trainer is not taking appointments right now.",
 				BookingOutcome.NotAMember =>
 					"Only members can book appointments.",
+				BookingOutcome.WaiverRequired =>
+					$"Before you can book, you need a current signature on: {result.Detail}. Sign it under Waivers & Policies, then try again.",
+				BookingOutcome.OutsideOperatingHours =>
+					$"The facility is closed then. {result.Detail}",
 				_ => "That booking could not be made. Please check your choices and try again."
 			};
 

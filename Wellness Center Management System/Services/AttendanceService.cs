@@ -27,7 +27,7 @@ namespace Wellness_Center_Management_System.Services
         DateTime? CheckInUtc,
         string? GuardianName,
         string? GuardianPhone,
-        bool HasYouthConsent);
+        string? WaiverIssue);
 
     // Staff-to-youth ratio for a youth session, and how many staff the current headcount needs.
     public readonly record struct SupervisionRule(int YouthPerStaff, int RequiredStaff);
@@ -51,8 +51,8 @@ namespace Wellness_Center_Management_System.Services
 
     public static class AttendanceService
     {
-        // Attendance can be recorded from an hour before a session starts until a week after it ends.
-        public static readonly TimeSpan CheckInLeadTime = TimeSpan.FromHours(1);
+        // Attendance can be recorded from the configured lead time before a session starts until a week after it ends.
+        public static TimeSpan CheckInLeadTime => TimeSpan.FromMinutes(FacilityRules.Int(SettingCatalog.CheckInLeadMinutes));
         public static readonly TimeSpan RecordingGrace = TimeSpan.FromDays(7);
 
         public const string YouthConsentDocument = "Youth Participation Consent";
@@ -371,10 +371,8 @@ namespace Wellness_Center_Management_System.Services
                 select new { h.HouseholdId, g.Name, g.Phone }
             ).ToDictionaryAsync(x => x.HouseholdId);
 
-            var consented = (await db.PolicyConsents.AsNoTracking()
-                .Where(c => ids.Contains(c.MemberId) && c.DocumentType == YouthConsentDocument)
-                .Select(c => c.MemberId)
-                .ToListAsync()).ToHashSet();
+            // Null means every required waiver or consent is current; otherwise it names what is missing or expired.
+            var participation = await PolicyService.CheckParticipationAsync(db, ids);
 
             return members.OrderBy(m => m.Name).Select(m =>
             {
@@ -387,7 +385,7 @@ namespace Wellness_Center_Management_System.Services
                     log?.IsUnregistered ?? !confirmedIds.Contains(m.UserId),
                     log?.Status, log?.CheckInTimestamp,
                     guardian?.Name, guardian?.Phone,
-                    consented.Contains(m.UserId));
+                    participation.TryGetValue(m.UserId, out var check) && !check.Allowed ? check.Describe() : null);
             }).ToList();
         }
     }

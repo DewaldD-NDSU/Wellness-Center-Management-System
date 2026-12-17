@@ -113,9 +113,9 @@ else
 					<tr>
 						<td>
 							@row.Entry.Name
-							@if (isYouth && !row.Entry.HasYouthConsent)
+							@if (!string.IsNullOrEmpty(row.Entry.WaiverIssue))
 							{
-								<div class="text-danger small">No guardian consent on file</div>
+								<div class="text-danger small">Waiver or consent needed: @row.Entry.WaiverIssue</div>
 							}
 						</td>
 						@if (isYouth)

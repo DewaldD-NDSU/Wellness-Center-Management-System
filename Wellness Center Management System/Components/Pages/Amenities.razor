@@ -1,0 +1,207 @@
+@page "/amenities"
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Hours and amenities</PageTitle>
+
+<h1>Hours and amenities</h1>
+
+@if (isLoading)
+{
+	<p>Loading...</p>
+}
+else
+{
+	<h2 class="h4">Facility hours</h2>
+	<table class="table table-sm" style="max-width: 480px;">
+		<tbody>
+			@foreach (var day in facilityWeek)
+			{
+				<tr class="@(day.Day == DateTime.Today.DayOfWeek ? "table-active" : "")">
+					<td>@day.Day</td>
+					<td>@(day.IsClosed ? "Closed" : $"{FacilityService.FormatTime(day.OpensAt)} – {FacilityService.FormatTime(day.ClosesAt)}")</td>
+				</tr>
+			}
+		</tbody>
+	</table>
+
+	@if (closures.Count > 0)
+	{
+		<h2 class="h4">Upcoming closures</h2>
+		<ul>
+			@foreach (var c in closures)
+			{
+				<li>@c.Date.ToString("ddd, MMM d, yyyy") – @(c.AmenityId is null ? "whole facility" : amenities.FirstOrDefault(a => a.AmenityId == c.AmenityId)?.Name ?? "amenity"): @c.Reason</li>
+			}
+		</ul>
+	}
+
+	<h2 class="h4">Amenities and who may use them</h2>
+	<div class="row g-3 mb-4">
+		@foreach (var a in amenities)
+		{
+			<div class="col-md-6 col-lg-4">
+				<div class="card h-100 @(a.IsActive ? "" : "border-warning")">
+					<div class="card-body">
+						<h3 class="h5">@a.Name @if (!a.IsActive){<span class="badge text-bg-warning">Out of use</span>}</h3>
+						@if (!string.IsNullOrWhiteSpace(a.Description))
+						{
+							<p class="mb-2">@a.Description</p>
+						}
+						<ul class="small mb-2">
+							<li>Hours: @(a.UsesFacilityHours ? "facility hours" : OwnHours(a))</li>
+							<li>@(a.MinAge > 0 ? $"Ages {a.MinAge} and up" : "All ages")</li>
+							<li>@(a.MinTier > 0 ? $"Membership level {a.MinTier} or higher" : "Any membership plan")</li>
+							<li>@(a.RequiresActiveMembership ? "Active membership required" : "No membership needed")</li>
+							<li>@(a.GuestsAllowed ? "Guests welcome with a day pass" : "Members only")</li>
+							@if (a.RequiresWaiver)
+							{
+								<li>Current waivers required</li>
+							}
+							@if (a.Capacity > 0)
+							{
+								<li>Capacity @a.Capacity</li>
+							}
+						</ul>
+						@if (myAccess.TryGetValue(a.AmenityId, out var mine))
+						{
+							<div class="@(mine.Allowed ? "text-success" : "text-danger") small">
+								@if (mine.Allowed)
+								{
+									<span>You can enter now.</span>
+								}
+								else
+								{
+									<span>Not right now: @string.Join(" ", mine.Reasons)</span>
+								}
+							</div>
+						}
+					</div>
+				</div>
+			</div>
+		}
+	</div>
+	@if (amenities.Count == 0)
+	{
+		<p class="text-muted">No amenities have been set up yet.</p>
+	}
+
+	@if (isStaff)
+	{
+		<h2 class="h4">Door reader (simulated)</h2>
+		<p class="text-muted">Pick a member and an area, as if they had scanned their card, to see whether they would be let in.</p>
+		<div class="row g-2 align-items-end mb-3">
+			<div class="col-md-4">
+				<label class="form-label small" for="dm">Member</label>
+				<select id="dm" class="form-select" @bind="doorMemberId">
+					<option value="0">Choose...</option>
+					@foreach (var m in members)
+					{
+						<option value="@m.UserId">@m.Name</option>
+					}
+				</select>
+			</div>
+			<div class="col-md-4">
+				<label class="form-label small" for="da">Area</label>
+				<select id="da" class="form-select" @bind="doorAmenityId">
+					<option value="0">Choose...</option>
+					@foreach (var a in amenities)
+					{
+						<option value="@a.AmenityId">@a.Name</option>
+					}
+				</select>
+			</div>
+			<div class="col-md-2"><button class="btn btn-primary w-100" @onclick="ScanAsync">Scan card</button></div>
+		</div>
+		@if (doorResult is not null)
+		{
+			<div class="alert @(doorResult.Allowed ? "alert-success" : "alert-danger")">
+				@if (doorResult.Allowed)
+				{
+					<strong>Access granted.</strong>
+				}
+				else
+				{
+					<strong>Access denied.</strong>
+					<ul class="mb-0">
+						@foreach (var reason in doorResult.Reasons)
+						{
+							<li>@reason</li>
+						}
+					</ul>
+				}
+			</div>
+		}
+	}
+}
+
+@code {
+	private bool isLoading = true;
+	private bool isStaff;
+	private List<OperatingHours> facilityWeek = new();
+	private List<FacilityClosure> closures = new();
+	private List<Amenity> amenities = new();
+	private readonly Dictionary<int, AccessCheck> myAccess = new();
+	private List<Member> members = new();
+	private int doorMemberId;
+	private int doorAmenityId;
+	private AccessCheck? doorResult;
+
+	protected override async Task OnInitializedAsync()
+	{
+		var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		int.TryParse(state.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId);
+		isStaff = state.User.IsInRole("Staff");
+		var isMember = state.User.IsInRole("Member");
+
+		await using var db = await DbFactory.CreateDbContextAsync();
+		facilityWeek = await FacilityService.GetWeekAsync(db, null);
+		amenities = await db.Amenities.AsNoTracking().OrderBy(a => a.Name).ToListAsync();
+		closures = await db.FacilityClosures.AsNoTracking().Where(c => c.Date >= DateTime.Today).OrderBy(c => c.Date).Take(20).ToListAsync();
+		foreach (var a in amenities.Where(a => !a.UsesFacilityHours))
+		{
+			ownWeeks[a.AmenityId] = await FacilityService.GetWeekAsync(db, a.AmenityId);
+		}
+
+		if (isMember)
+		{
+			foreach (var a in amenities.Where(a => a.IsActive))
+			{
+				myAccess[a.AmenityId] = await FacilityService.CheckAccessAsync(db, userId, a.AmenityId, DateTime.Now);
+			}
+		}
+
+		if (isStaff)
+		{
+			members = await db.Members.AsNoTracking().OrderBy(m => m.Name).Take(300).ToListAsync();
+		}
+
+		isLoading = false;
+	}
+
+	private string OwnHours(Amenity a) =>
+		ownWeeks.TryGetValue(a.AmenityId, out var week)
+			? string.Join("; ", week.Select(d => $"{d.Day.ToString()[..3]} {(d.IsClosed ? "closed" : FacilityService.FormatTime(d.OpensAt) + "–" + FacilityService.FormatTime(d.ClosesAt))}"))
+			: "own schedule";
+
+	private readonly Dictionary<int, List<OperatingHours>> ownWeeks = new();
+
+	private async Task ScanAsync()
+	{
+		doorResult = null;
+		if (doorMemberId == 0 || doorAmenityId == 0)
+		{
+			return;
+		}
+
+		await using var db = await DbFactory.CreateDbContextAsync();
+		doorResult = await FacilityService.CheckAccessAsync(db, doorMemberId, doorAmenityId, DateTime.Now);
+	}
+}

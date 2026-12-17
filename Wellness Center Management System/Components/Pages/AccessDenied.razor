@@ -2,5 +2,10 @@
 
 <PageTitle>Access denied</PageTitle>
 
-<h1>Access denied</h1>
-<p>Your account does not have permission to view that page.</p>
+@* Reached when the sign-in cookie middleware refuses a request, such as a download the user may not make. *@
+<AccessDeniedNotice Path="@ReturnUrl" />
+
+@code {
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+}

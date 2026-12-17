@@ -29,10 +29,13 @@ namespace Wellness_Center_Management_System.Services
         InPast,
         OutsideAvailability,
         TrainerBusy,
-        MemberBusy
+        MemberBusy,
+        WaiverRequired,
+        OutsideOperatingHours
     }
 
-    public readonly record struct BookingResult(BookingOutcome Outcome, int? AppointmentId = null);
+    // Detail names the missing or expired waivers when the outcome is WaiverRequired, and the closed hours or date for OutsideOperatingHours.
+    public readonly record struct BookingResult(BookingOutcome Outcome, int? AppointmentId = null, string? Detail = null);
 
     public enum AppointmentOutcome
     {
@@ -113,6 +116,18 @@ namespace Wellness_Center_Management_System.Services
             if (memberStatus != MemberMembershipStatus.Active)
             {
                 return new BookingResult(BookingOutcome.MemberInactive);
+            }
+
+            var participation = await PolicyService.CheckParticipationAsync(db, memberId);
+            if (!participation.Allowed)
+            {
+                return new BookingResult(BookingOutcome.WaiverRequired, null, participation.Describe());
+            }
+
+            var open = await FacilityService.CheckFacilityOpenForBookingAsync(db, start, end);
+            if (!open.Open)
+            {
+                return new BookingResult(BookingOutcome.OutsideOperatingHours, null, open.Reason);
             }
 
             var trainerBookable = await db.Staff.AnyAsync(s =>

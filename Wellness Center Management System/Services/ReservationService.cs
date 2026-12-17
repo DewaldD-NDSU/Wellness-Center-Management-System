@@ -88,7 +88,8 @@ namespace Wellness_Center_Management_System.Services
                    await db.Households.AnyAsync(h => h.HouseholdId == id && h.PrimaryGuardianId == actingUserId);
         }
 
-        // First come, first served by when they joined the waitlist; members who are no longer active are skipped.
+        // First come, first served by when they joined the waitlist; members who are no longer active, or whose
+        // required waivers have lapsed since they joined, are skipped.
         private static async Task<Reservation?> PromoteNextOnWaitlistAsync(WellnessCenterContext db, ProgramSession session)
         {
             if (!session.CheckCapacity() || await MaintenanceService.IsLocationClosedAsync(db, session.RoomLocation))
@@ -96,7 +97,7 @@ namespace Wellness_Center_Management_System.Services
                 return null;
             }
 
-            var next = await (
+            var candidates = await (
                 from r in db.Reservations
                 join m in db.Members on r.MemberId equals m.UserId
                 where r.ProgramSessionId == session.SessionId
@@ -104,8 +105,15 @@ namespace Wellness_Center_Management_System.Services
                     && m.MembershipStatus == MemberMembershipStatus.Active
                 orderby r.ReservationDate, r.ReservationId
                 select r
-            ).FirstOrDefaultAsync();
+            ).ToListAsync();
 
+            if (candidates.Count == 0)
+            {
+                return null;
+            }
+
+            var checks = await PolicyService.CheckParticipationAsync(db, candidates.Select(c => c.MemberId).Distinct().ToList());
+            var next = candidates.FirstOrDefault(c => checks.GetValueOrDefault(c.MemberId, ParticipationCheck.Clear).Allowed);
             if (next is null)
             {
                 return null;

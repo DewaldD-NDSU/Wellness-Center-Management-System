@@ -1,0 +1,279 @@
+@page "/policies/{DocumentId:int}"
+@attribute [Authorize]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NavigationManager Navigation
+
+<PageTitle>@(document?.DocumentType ?? "Document")</PageTitle>
+
+@if (isLoading)
+{
+	<p>Loading...</p>
+}
+else if (document is null)
+{
+	<h1>Document not found</h1>
+	<p>This document does not exist, or you do not have access to it.</p>
+	<a href="policies">Back to waivers and policies</a>
+}
+else
+{
+	<p><a href="policies">&larr; Waivers &amp; Policies</a></p>
+
+	<h1>@document.DocumentType <small class="text-muted fs-5">version @document.Version</small></h1>
+
+	<p>
+		<span class="badge text-bg-secondary">@document.KindName</span>
+		<span class="badge text-bg-light border">For @PolicyService.AudienceName(document.Audience).ToLowerInvariant()</span>
+		@if (document.RequiredForParticipation)
+		{
+			<span class="badge text-bg-dark">Required to take part</span>
+		}
+		<span class="badge @(document.Status == PolicyDocumentStatus.Active ? "text-bg-success" : "text-bg-warning")">@PolicyService.StatusName(document.Status)</span>
+		@if (document.PublishedAt is DateTime published)
+		{
+			<small class="text-muted ms-2">In effect from @BillingService.ToLocal(published).ToString("MMM d, yyyy")</small>
+		}
+	</p>
+
+	@if (!string.IsNullOrEmpty(message))
+	{
+		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")">@message</div>
+	}
+
+	@if (document.Status is PolicyDocumentStatus.Superseded or PolicyDocumentStatus.Retired)
+	{
+		<div class="alert alert-warning">
+			This version is no longer in effect@(document.EndedAt is DateTime ended ? $" (since {BillingService.ToLocal(ended):MMM d, yyyy})" : "").
+			@if (!string.IsNullOrEmpty(document.RetiredReason))
+			{
+				<span>@document.RetiredReason</span>
+			}
+			@if (currentVersionId is int currentId)
+			{
+				<a href="policies/@currentId">View the current version.</a>
+			}
+		</div>
+	}
+
+	@if (document.Status == PolicyDocumentStatus.Draft)
+	{
+		<div class="alert alert-info">This is a draft. It is only visible to managers and cannot be signed yet.</div>
+	}
+
+	@if (!string.IsNullOrWhiteSpace(document.ChangeSummary))
+	{
+		<div class="alert alert-light border"><strong>What changed:</strong> @document.ChangeSummary</div>
+	}
+
+	<div class="card mb-4">
+		<div class="card-body" style="white-space: pre-wrap;">@document.Body</div>
+	</div>
+
+	@if (document.IsSignable && applicable.Count > 0)
+	{
+		<div class="card mb-4">
+			<div class="card-body">
+				<h2 class="h5">@(document.Kind == PolicyKind.Waiver ? "Sign this waiver" : "Acknowledge this policy")</h2>
+
+				@if (applicable.Count > 1)
+				{
+					<div class="mb-3">
+						<label class="form-label" for="subject">For</label>
+						<select id="subject" class="form-select" value="@subjectId" @onchange="SubjectChanged">
+							@foreach (var s in applicable)
+							{
+								<option value="@s.Subject.UserId">@(s.IsSelf ? $"{s.Subject.Name} (me)" : s.Subject.Name)</option>
+							}
+						</select>
+					</div>
+				}
+
+				@if (selected is not null)
+				{
+					var requirement = selected.Requirements.FirstOrDefault(r => r.Document.DocumentId == document.DocumentId);
+					@if (requirement is { IsCurrent: true })
+					{
+						<div class="alert alert-success mb-0">
+							@(document.Kind == PolicyKind.Waiver ? "Signed" : "Acknowledged") for @selected.Subject.Name
+							@if (requirement.Consent?.SignedTimestamp is DateTime signed)
+							{
+								<span>on @BillingService.ToLocal(signed).ToString("MMM d, yyyy h:mm tt")</span>
+							}
+							@if (requirement.ExpiresAtUtc is DateTime until)
+							{
+								<span>and valid until @BillingService.ToLocal(until).ToString("MMM d, yyyy").</span>
+							}
+						</div>
+					}
+					else
+					{
+						@if (requirement is not null && requirement.State != WaiverState.Missing)
+						{
+							<div class="alert alert-warning">@PolicyService.StateText(requirement.State) for @selected.Subject.Name. Please @(document.Kind == PolicyKind.Waiver ? "sign" : "acknowledge") it again.</div>
+						}
+
+						@if (selected.IsDependent)
+						{
+							<p>You are signing as the parent or guardian of <strong>@selected.Subject.Name</strong>.</p>
+						}
+
+						<div class="mb-3">
+							<label class="form-label" for="typedName">Type your full name as your signature</label>
+							<input id="typedName" class="form-control" maxlength="100" @bind="typedName" @bind:event="oninput" autocomplete="off" />
+						</div>
+						<div class="form-check mb-3">
+							<input id="agree" class="form-check-input" type="checkbox" @bind="agreed" />
+							<label class="form-check-label" for="agree">
+								I have read this @(document.Kind == PolicyKind.Waiver ? "waiver" : "policy") and I agree to it@(selected.IsDependent ? " on behalf of " + selected.Subject.Name : "").
+							</label>
+						</div>
+						<button class="btn btn-primary" disabled="@(isBusy || !agreed || typedName.Trim().Length < 2)" @onclick="SignAsync">
+							@(document.Kind == PolicyKind.Waiver ? "Sign" : "Acknowledge")
+						</button>
+						<div class="form-text mt-2">Your name, the date and time, and the exact version are recorded. Previous signatures stay on record.</div>
+					}
+				}
+			</div>
+		</div>
+	}
+	else if (document.IsSignable && isStaff)
+	{
+		<p class="text-muted">Staff members do not sign member waivers.</p>
+	}
+
+	@if (record.Count > 0)
+	{
+		<h2 class="h5">Signatures on this version</h2>
+		<table class="table table-sm align-middle">
+			<thead>
+				<tr><th>Signed</th><th>For</th><th>Signed by</th><th>Expires</th></tr>
+			</thead>
+			<tbody>
+				@foreach (var row in record)
+				{
+					<tr>
+						<td>@(row.Consent.SignedTimestamp is DateTime at ? BillingService.ToLocal(at).ToString("MMM d, yyyy h:mm tt") : "")</td>
+						<td>@row.SubjectName</td>
+						<td>@(row.SignerName ?? "—")<br /><small class="text-muted">@row.Consent.SignatureName</small></td>
+						<td>@(row.Consent.ExpiresAt is DateTime until ? BillingService.ToLocal(until).ToString("MMM d, yyyy") : "—")</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	}
+}
+
+@code {
+	[Parameter]
+	public int DocumentId { get; set; }
+
+	[SupplyParameterFromQuery(Name = "for")]
+	public int? ForMemberId { get; set; }
+
+	private PolicyDocument? document;
+	private List<SubjectStatus> applicable = new();
+	private List<ConsentRow> record = new();
+	private SubjectStatus? selected;
+	private int? currentVersionId;
+	private int subjectId;
+	private int userId;
+	private string typedName = string.Empty;
+	private bool agreed;
+	private bool isStaff;
+	private bool isLoading = true;
+	private bool isBusy;
+	private string? message;
+	private bool messageIsError;
+
+	protected override async Task OnParametersSetAsync()
+	{
+		var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		int.TryParse(state.User.FindFirstValue(ClaimTypes.NameIdentifier), out userId);
+		isStaff = state.User.IsInRole("Staff");
+
+		await LoadAsync();
+		isLoading = false;
+	}
+
+	private async Task LoadAsync()
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		document = await PolicyService.GetDocumentAsync(db, DocumentId);
+		if (document is null || !await PolicyService.CanViewAsync(db, userId, document))
+		{
+			document = null;
+			return;
+		}
+
+		currentVersionId = null;
+		if (!document.IsSignable && document.Status != PolicyDocumentStatus.Draft)
+		{
+			currentVersionId = await db.PolicyDocuments.AsNoTracking()
+				.Where(d => d.DocumentType == document.DocumentType && d.Status == PolicyDocumentStatus.Active)
+				.Select(d => (int?)d.DocumentId)
+				.FirstOrDefaultAsync();
+		}
+
+		applicable = new();
+		selected = null;
+		record = new();
+		if (!isStaff)
+		{
+			var household = await PolicyService.GetHouseholdStatusAsync(db, userId);
+			applicable = household.Where(h => PolicyService.Applies(document.Audience, h.IsDependent)).ToList();
+
+			var wanted = subjectId != 0 ? subjectId : ForMemberId ?? userId;
+			selected = applicable.FirstOrDefault(a => a.Subject.UserId == wanted) ?? applicable.FirstOrDefault();
+			subjectId = selected?.Subject.UserId ?? 0;
+
+			record = (await PolicyService.GetHistoryAsync(db, userId)).Where(r => r.Consent.PolicyDocumentId == DocumentId).ToList();
+		}
+	}
+
+	private async Task SubjectChanged(ChangeEventArgs e)
+	{
+		if (int.TryParse(e.Value?.ToString(), out var id))
+		{
+			subjectId = id;
+			message = null;
+			agreed = false;
+			await LoadAsync();
+		}
+	}
+
+	private async Task SignAsync()
+	{
+		if (document is null || selected is null)
+		{
+			return;
+		}
+
+		isBusy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var result = await PolicyService.SignAsync(db, userId, selected.Subject.UserId, document.DocumentId, typedName, agreed);
+			message = result.Message;
+			messageIsError = !result.Succeeded && result.Outcome != PolicyOutcome.Conflict;
+			if (result.Succeeded)
+			{
+				typedName = string.Empty;
+				agreed = false;
+			}
+		}
+		finally
+		{
+			isBusy = false;
+		}
+
+		await LoadAsync();
+	}
+}

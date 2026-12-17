@@ -1,0 +1,365 @@
+@page "/user-admin"
+@attribute [Authorize(Policy = Permissions.ManageUsers)]
+
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IPasswordHasher<User> PasswordHasher
+
+<PageTitle>User accounts and roles</PageTitle>
+
+<h1>User accounts and roles</h1>
+
+<p>
+	Assign staff roles, switch accounts on or off and reset passwords. Every change needs a reason and is written to the
+	<a href="audit-log">audit log</a>. Phone numbers and access cards are partly hidden here.
+</p>
+
+@if (isLoading)
+{
+	<p>Loading...</p>
+}
+else if (!isAdmin)
+{
+	<p class="text-danger">Only an administrator can manage accounts.</p>
+}
+else
+{
+	@if (!string.IsNullOrEmpty(message))
+	{
+		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")">@message</div>
+	}
+
+	@if (temporaryPassword is not null)
+	{
+		<div class="alert alert-warning">
+			<strong>Temporary password for @temporaryFor:</strong> <code class="fs-5">@temporaryPassword</code><br />
+			It is shown only once and is not stored anywhere. Give it to them in person and ask them to change it from their profile.
+		</div>
+	}
+
+	<ul class="nav nav-tabs mb-3">
+		<li class="nav-item"><button class="nav-link @(tab == "accounts" ? "active" : "")" @onclick='() => tab = "accounts"'>Accounts</button></li>
+		<li class="nav-item"><button class="nav-link @(tab == "roles" ? "active" : "")" @onclick='() => tab = "roles"'>Roles and permissions</button></li>
+	</ul>
+
+	@if (tab == "roles")
+	{
+		<p>
+			Permissions are granted by role. They are checked when a page opens and again on the server for each action,
+			and they are re-read from the database every few seconds, so a role change takes effect right away.
+		</p>
+		<div class="table-responsive">
+			<table class="table table-sm table-bordered align-middle">
+				<thead>
+					<tr>
+						<th>Permission</th>
+						@foreach (var role in RoleCatalog.All)
+						{
+							<th class="text-center">@role.Name<br /><small class="text-muted fw-normal">@(roleCounts.GetValueOrDefault(role.Name)) staff</small></th>
+						}
+					</tr>
+				</thead>
+				<tbody>
+					@foreach (var permission in Permissions.All)
+					{
+						<tr>
+							<td>@permission.Label</td>
+							@foreach (var role in RoleCatalog.All)
+							{
+								<td class="text-center">@(role.Permissions.Contains(permission.Key) ? "✓" : "")</td>
+							}
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		<ul class="small text-muted">
+			@foreach (var role in RoleCatalog.All)
+			{
+				<li><strong>@role.Name:</strong> @role.Description</li>
+			}
+		</ul>
+		@if (unlisted.Count > 0)
+		{
+			<div class="alert alert-warning">
+				These staff have a role that is not in the list, so they only have basic access:
+				@string.Join(", ", unlisted.Select(s => $"{s.Name} ({s.Role})")). Assign them one of the listed roles.
+			</div>
+		}
+	}
+	else
+	{
+		<div class="row g-2 mb-3">
+			<div class="col-md-5">
+				<input class="form-control" placeholder="Search by name or email" @bind="search" @bind:event="oninput" @onkeydown="OnSearchKey" />
+			</div>
+			<div class="col-md-3">
+				<select class="form-select" @bind="typeFilter">
+					<option value="">All account types</option>
+					@foreach (var type in AccountAdminService.AccountTypes)
+					{
+						<option value="@type">@type</option>
+					}
+				</select>
+			</div>
+			<div class="col-md-4">
+				<button class="btn btn-primary me-2" @onclick="LoadAccountsAsync">Search</button>
+				<button class="btn btn-outline-secondary" @onclick="() => showCreate = !showCreate">@(showCreate ? "Cancel" : "New staff account")</button>
+			</div>
+		</div>
+
+		@if (showCreate)
+		{
+			<div class="card mb-3">
+				<div class="card-body">
+					<h2 class="h5">New staff account</h2>
+					<div class="row g-2">
+						<div class="col-md-4"><input class="form-control" placeholder="Full name" maxlength="100" @bind="newName" /></div>
+						<div class="col-md-4"><input class="form-control" type="email" placeholder="Email" maxlength="254" @bind="newEmail" /></div>
+						<div class="col-md-3">
+							<select class="form-select" @bind="newRole">
+								@foreach (var role in RoleCatalog.All)
+								{
+									<option value="@role.Name">@role.Name</option>
+								}
+							</select>
+						</div>
+						<div class="col-md-1"><button class="btn btn-success" disabled="@busy" @onclick="CreateStaffAsync">Create</button></div>
+					</div>
+					<div class="form-text">A temporary password is generated and shown once.</div>
+				</div>
+			</div>
+		}
+
+		<div class="table-responsive">
+			<table class="table table-sm table-hover align-middle">
+				<thead>
+					<tr><th>Name</th><th>Email</th><th>Type</th><th>Role</th><th>Status</th><th>Phone</th><th>Access card</th><th></th></tr>
+				</thead>
+				<tbody>
+					@foreach (var row in accounts)
+					{
+						<tr class="@(selected?.UserId == row.UserId ? "table-active" : "")">
+							<td>@row.Name</td>
+							<td>@row.Email</td>
+							<td>@row.Type</td>
+							<td>@(row.Role ?? "—")</td>
+							<td><span class="badge @StatusClass(row.Status)">@row.Status</span></td>
+							<td>@row.Phone</td>
+							<td>@row.AccessCard</td>
+							<td><button class="btn btn-sm btn-outline-primary" @onclick="() => Select(row)">Manage</button></td>
+						</tr>
+					}
+				</tbody>
+			</table>
+			@if (accounts.Count == 0)
+			{
+				<p class="text-muted">No accounts match.</p>
+			}
+		</div>
+
+		@if (selected is not null)
+		{
+			<div class="card mb-4">
+				<div class="card-body">
+					<h2 class="h5">@selected.Name <small class="text-muted">@selected.Email · @selected.Type</small></h2>
+
+					<div class="mb-3">
+						<label class="form-label" for="reason">Reason (recorded in the audit log)</label>
+						<input id="reason" class="form-control" maxlength="300" @bind="reason" @bind:event="oninput" placeholder="For example: promoted to front desk lead" />
+					</div>
+
+					<div class="row g-3">
+						@if (selected.Type == "Staff")
+						{
+							<div class="col-md-5">
+								<label class="form-label" for="role">Role</label>
+								<div class="input-group">
+									<select id="role" class="form-select" @bind="roleChoice">
+										@foreach (var role in RoleCatalog.All)
+										{
+											<option value="@role.Name">@role.Name</option>
+										}
+									</select>
+									<button class="btn btn-primary" disabled="@busy" @onclick="ChangeRoleAsync">Change role</button>
+								</div>
+							</div>
+						}
+						<div class="col-md-4">
+							<label class="form-label" for="status">Status</label>
+							<div class="input-group">
+								<select id="status" class="form-select" @bind="statusChoice">
+									@foreach (var status in StatusOptions(selected.Type))
+									{
+										<option value="@status">@status</option>
+									}
+								</select>
+								<button class="btn btn-warning" disabled="@busy" @onclick="SetStatusAsync">Apply</button>
+							</div>
+						</div>
+						<div class="col-md-3 d-flex align-items-end">
+							<button class="btn btn-outline-danger" disabled="@busy" @onclick="ResetPasswordAsync">Reset password</button>
+						</div>
+					</div>
+				</div>
+			</div>
+		}
+	}
+}
+
+@code {
+	private bool isLoading = true;
+	private bool isAdmin;
+	private bool busy;
+	private int userId;
+
+	private string tab = "accounts";
+	private string search = string.Empty;
+	private string typeFilter = string.Empty;
+	private List<AccountRow> accounts = new();
+	private AccountRow? selected;
+	private string reason = string.Empty;
+	private string roleChoice = RoleCatalog.All[1].Name;
+	private string statusChoice = "Active";
+
+	private bool showCreate;
+	private string newName = string.Empty;
+	private string newEmail = string.Empty;
+	private string newRole = RoleCatalog.All[1].Name;
+
+	private Dictionary<string, int> roleCounts = new();
+	private List<Staff> unlisted = new();
+
+	private string? message;
+	private bool messageIsError;
+	private string? temporaryPassword;
+	private string? temporaryFor;
+
+	protected override async Task OnInitializedAsync()
+	{
+		var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		int.TryParse(state.User.FindFirstValue(ClaimTypes.NameIdentifier), out userId);
+
+		await using var db = await DbFactory.CreateDbContextAsync();
+		isAdmin = await AccountAdminService.CanManageAsync(db, userId);
+		if (isAdmin)
+		{
+			await LoadAsync(db);
+		}
+
+		isLoading = false;
+	}
+
+	private async Task LoadAsync(WellnessCenterContext db)
+	{
+		accounts = await AccountAdminService.GetAccountsAsync(db, search, string.IsNullOrEmpty(typeFilter) ? null : typeFilter);
+		var staff = await db.Staff.AsNoTracking().ToListAsync();
+		roleCounts = staff.GroupBy(s => s.Role).ToDictionary(g => g.Key, g => g.Count());
+		unlisted = staff.Where(s => !RoleCatalog.IsKnown(s.Role)).ToList();
+		if (selected is not null)
+		{
+			selected = accounts.FirstOrDefault(a => a.UserId == selected.UserId);
+		}
+	}
+
+	private async Task LoadAccountsAsync()
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		await LoadAsync(db);
+	}
+
+	private async Task OnSearchKey(KeyboardEventArgs e)
+	{
+		if (e.Key == "Enter")
+		{
+			await LoadAccountsAsync();
+		}
+	}
+
+	private void Select(AccountRow row)
+	{
+		selected = row;
+		reason = string.Empty;
+		roleChoice = row.Role is not null && RoleCatalog.IsKnown(row.Role) ? RoleCatalog.Find(row.Role)!.Name : RoleCatalog.All[1].Name;
+		statusChoice = row.Status;
+		message = null;
+	}
+
+	private static IEnumerable<string> StatusOptions(string type) => type switch
+	{
+		"Staff" => new[] { "Active", "OnLeave", "Inactive" },
+		"HouseholdAccount" => new[] { "Active", "Suspended", "Inactive" },
+		_ => new[] { "Active", "Inactive" }
+	};
+
+	private static string StatusClass(string status) => status switch
+	{
+		"Active" => "text-bg-success",
+		"Inactive" => "text-bg-danger",
+		_ => "text-bg-warning"
+	};
+
+	private async Task RunAsync(Func<WellnessCenterContext, Task<AccountResult>> action)
+	{
+		busy = true;
+		message = null;
+		temporaryPassword = null;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var result = await action(db);
+			message = result.Message;
+			messageIsError = !result.Success;
+			if (result.Success)
+			{
+				temporaryPassword = result.TemporaryPassword;
+				await LoadAsync(db);
+			}
+		}
+		finally
+		{
+			busy = false;
+		}
+	}
+
+	private Task ChangeRoleAsync() =>
+		selected is null ? Task.CompletedTask : RunAsync(db => AccountAdminService.ChangeRoleAsync(db, userId, selected.UserId, roleChoice, reason));
+
+	private Task SetStatusAsync() =>
+		selected is null ? Task.CompletedTask : RunAsync(db => AccountAdminService.SetStatusAsync(db, userId, selected.UserId, statusChoice, reason));
+
+	private async Task ResetPasswordAsync()
+	{
+		if (selected is null)
+		{
+			return;
+		}
+
+		temporaryFor = selected.Name;
+		await RunAsync(db => AccountAdminService.ResetPasswordAsync(db, PasswordHasher, userId, selected.UserId, reason));
+	}
+
+	private async Task CreateStaffAsync()
+	{
+		temporaryFor = newName.Trim();
+		await RunAsync(async db =>
+		{
+			var result = await AccountAdminService.CreateStaffAsync(db, PasswordHasher, userId, newName, newEmail, newRole);
+			if (result.Success)
+			{
+				newName = string.Empty;
+				newEmail = string.Empty;
+				showCreate = false;
+			}
+
+			return result;
+		});
+	}
+}

@@ -26,6 +26,19 @@ namespace Wellness_Center_Management_System.Models
         [StringLength(500)]
         public string? DigitalSignatureToken { get; set; }
 
+        // The document version that was signed. Null on consents recorded before documents were managed.
+        public int? PolicyDocumentId { get; set; }
+
+        // Who actually signed: the member, or the guardian signing for a dependent.
+        public int? SignedByUserId { get; set; }
+
+        // The name typed as the signature.
+        [StringLength(100)]
+        public string? SignatureName { get; set; }
+
+        // When this signature stops counting. Null means it does not expire.
+        public DateTime? ExpiresAt { get; set; }
+
         public void RecordSignature(string digitalSignatureToken)
         {
             DigitalSignatureToken = digitalSignatureToken;

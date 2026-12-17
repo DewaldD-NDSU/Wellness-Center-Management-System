@@ -1,0 +1,430 @@
+@page "/facility-settings"
+@attribute [Authorize(Policy = Permissions.ManageSettings)]
+
+@using System.Globalization
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Facility settings</PageTitle>
+
+<h1>Facility settings</h1>
+
+<p>
+	Operating rules for this Wellness Center. Changes take effect straight away, with no code change, and every change is written to the
+	<a href="/audit-log">audit log</a>. Membership plan and program prices are edited on the
+	<a href="/memberships">Memberships</a> and <a href="/services">Services</a> pages.
+</p>
+
+@if (isLoading)
+{
+	<p>Loading...</p>
+}
+else if (!canConfigure)
+{
+	<p class="text-danger">Only an administrator can change facility settings.</p>
+}
+else
+{
+	@if (!string.IsNullOrEmpty(message))
+	{
+		<div class="alert @(messageOk ? "alert-success" : "alert-danger")">@message</div>
+	}
+
+	<ul class="nav nav-tabs mb-3">
+		<li class="nav-item"><button class="nav-link @(tab == "rules" ? "active" : "")" @onclick='() => tab = "rules"'>Rules and limits</button></li>
+		<li class="nav-item"><button class="nav-link @(tab == "hours" ? "active" : "")" @onclick='() => tab = "hours"'>Hours and closures</button></li>
+		<li class="nav-item"><button class="nav-link @(tab == "amenities" ? "active" : "")" @onclick='() => tab = "amenities"'>Amenities</button></li>
+	</ul>
+
+	@if (tab == "rules")
+	{
+		@foreach (var group in SettingCatalog.All.GroupBy(d => d.Group))
+		{
+			<div class="card mb-3">
+				<div class="card-header">@group.Key</div>
+				<div class="card-body">
+					@foreach (var def in group)
+					{
+						var key = def.Key;
+						<div class="row mb-2 align-items-center">
+							<div class="col-md-5">
+								<label class="form-label mb-0" for="@key">@def.Label</label>
+								<div class="small text-muted">@def.Help</div>
+							</div>
+							<div class="col-md-3">
+								@if (def.Type == SettingType.Flag)
+								{
+									<div class="form-check form-switch">
+										<input id="@key" class="form-check-input" type="checkbox" checked="@(values[key] == "true")"
+											   @onchange="e => SetFlag(key, e)" />
+									</div>
+								}
+								else
+								{
+									<input id="@key" class="form-control" inputmode="decimal" @bind="values[key]" />
+									<div class="form-text">@(def.Type == SettingType.Money ? $"{def.Min:0.00} to {def.Max:0.00}" : $"{def.Min:0} to {def.Max:0}")</div>
+								}
+							</div>
+						</div>
+					}
+				</div>
+			</div>
+		}
+
+		<button class="btn btn-primary" disabled="@busy" @onclick="SaveRulesAsync">Save rules</button>
+	}
+	else if (tab == "hours")
+	{
+		<div class="row mb-3">
+			<div class="col-md-5">
+				<label class="form-label" for="scope">Schedule for</label>
+				<select id="scope" class="form-select" value="@scopeId" @onchange="ScopeChangedAsync">
+					<option value="0">Whole facility</option>
+					@foreach (var a in amenities.Where(a => !a.UsesFacilityHours))
+					{
+						<option value="@a.AmenityId">@a.Name (own hours)</option>
+					}
+				</select>
+				<div class="form-text">An amenity appears here once "Follows the facility's hours" is turned off for it.</div>
+			</div>
+		</div>
+
+		<table class="table table-sm align-middle" style="max-width: 640px;">
+			<thead><tr><th>Day</th><th>Closed</th><th>Opens</th><th>Closes</th></tr></thead>
+			<tbody>
+				@foreach (var day in week)
+				{
+					<tr>
+						<td>@day.Day</td>
+						<td><input type="checkbox" class="form-check-input" @bind="day.IsClosed" /></td>
+						<td><input type="time" class="form-control form-control-sm" disabled="@day.IsClosed" value="@day.Opens" @onchange="e => day.Opens = e.Value?.ToString() ?? string.Empty" /></td>
+						<td><input type="time" class="form-control form-control-sm" disabled="@day.IsClosed" value="@day.Closes" @onchange="e => day.Closes = e.Value?.ToString() ?? string.Empty" /></td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		<button class="btn btn-primary mb-4" disabled="@busy" @onclick="SaveHoursAsync">Save hours</button>
+
+		<h2 class="h4">Closures</h2>
+		<p class="text-muted">Holidays and repair days. Nothing can be booked and no one can enter on these dates.</p>
+		<div class="row g-2 align-items-end mb-3">
+			<div class="col-md-3"><label class="form-label small" for="cdate">Date</label><input id="cdate" type="date" class="form-control" @bind="closureDate" /></div>
+			<div class="col-md-4"><label class="form-label small" for="creason">Reason</label><input id="creason" class="form-control" maxlength="200" @bind="closureReason" /></div>
+			<div class="col-md-3">
+				<label class="form-label small" for="carea">Applies to</label>
+				<select id="carea" class="form-select" @bind="closureAmenityId">
+					<option value="0">Whole facility</option>
+					@foreach (var a in amenities)
+					{
+						<option value="@a.AmenityId">@a.Name</option>
+					}
+				</select>
+			</div>
+			<div class="col-md-2"><button class="btn btn-outline-primary w-100" disabled="@busy" @onclick="AddClosureAsync">Add closure</button></div>
+		</div>
+
+		<table class="table table-sm align-middle">
+			<thead><tr><th>Date</th><th>Applies to</th><th>Reason</th><th></th></tr></thead>
+			<tbody>
+				@foreach (var c in closures)
+				{
+					<tr>
+						<td>@c.Date.ToString("ddd, MMM d, yyyy")</td>
+						<td>@(c.AmenityId is null ? "Whole facility" : amenities.FirstOrDefault(a => a.AmenityId == c.AmenityId)?.Name ?? "Amenity")</td>
+						<td>@c.Reason</td>
+						<td><button class="btn btn-sm btn-outline-danger" disabled="@busy" @onclick="() => RemoveClosureAsync(c.ClosureId)">Remove</button></td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		@if (closures.Count == 0)
+		{
+			<p class="text-muted">No upcoming closures.</p>
+		}
+	}
+	else
+	{
+		<table class="table table-sm align-middle">
+			<thead>
+				<tr><th>Amenity</th><th>Status</th><th>Hours</th><th>Min age</th><th>Min plan level</th><th>Membership</th><th>Guests</th><th>Waiver</th><th>Capacity</th><th></th></tr>
+			</thead>
+			<tbody>
+				@foreach (var a in amenities)
+				{
+					<tr>
+						<td>@a.Name</td>
+						<td>@(a.IsActive ? "Open" : "Out of use")</td>
+						<td>@(a.UsesFacilityHours ? "Facility hours" : "Own hours")</td>
+						<td>@(a.MinAge == 0 ? "Any" : a.MinAge.ToString())</td>
+						<td>@(a.MinTier == 0 ? "Any" : a.MinTier.ToString())</td>
+						<td>@(a.RequiresActiveMembership ? "Required" : "Not required")</td>
+						<td>@(a.GuestsAllowed ? "Allowed" : "No")</td>
+						<td>@(a.RequiresWaiver ? "Required" : "No")</td>
+						<td>@(a.Capacity == 0 ? "Unlimited" : a.Capacity.ToString())</td>
+						<td class="text-nowrap">
+							<button class="btn btn-sm btn-outline-primary" @onclick="() => EditAmenity(a)">Edit</button>
+							<button class="btn btn-sm btn-outline-danger" disabled="@busy" @onclick="() => DeleteAmenityAsync(a)">Delete</button>
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+
+		<div class="card">
+			<div class="card-header">@(editing.AmenityId == 0 ? "New amenity" : $"Edit {editing.Name}")</div>
+			<div class="card-body">
+				<div class="row g-2">
+					<div class="col-md-4"><label class="form-label small" for="aname">Name</label><input id="aname" class="form-control" maxlength="100" @bind="editing.Name" /></div>
+					<div class="col-md-8"><label class="form-label small" for="adesc">Description</label><input id="adesc" class="form-control" maxlength="500" @bind="editing.Description" /></div>
+					<div class="col-md-2"><label class="form-label small" for="aage">Minimum age</label><input id="aage" type="number" min="0" max="120" class="form-control" @bind="editing.MinAge" /></div>
+					<div class="col-md-2"><label class="form-label small" for="atier">Minimum plan level</label><input id="atier" type="number" min="0" max="100" class="form-control" @bind="editing.MinTier" /></div>
+					<div class="col-md-2"><label class="form-label small" for="acap">Capacity (0 = no limit)</label><input id="acap" type="number" min="0" max="100000" class="form-control" @bind="editing.Capacity" /></div>
+					<div class="col-md-6 d-flex flex-wrap gap-3 align-items-end">
+						<div class="form-check"><input id="aact" type="checkbox" class="form-check-input" @bind="editing.IsActive" /><label class="form-check-label" for="aact">In service</label></div>
+						<div class="form-check"><input id="afh" type="checkbox" class="form-check-input" @bind="editing.UsesFacilityHours" /><label class="form-check-label" for="afh">Follows the facility's hours</label></div>
+						<div class="form-check"><input id="amem" type="checkbox" class="form-check-input" @bind="editing.RequiresActiveMembership" /><label class="form-check-label" for="amem">Needs an active membership</label></div>
+						<div class="form-check"><input id="agst" type="checkbox" class="form-check-input" @bind="editing.GuestsAllowed" /><label class="form-check-label" for="agst">Guests allowed</label></div>
+						<div class="form-check"><input id="awv" type="checkbox" class="form-check-input" @bind="editing.RequiresWaiver" /><label class="form-check-label" for="awv">Needs current waivers</label></div>
+					</div>
+				</div>
+				<div class="mt-3 d-flex gap-2">
+					<button class="btn btn-primary" disabled="@busy" @onclick="SaveAmenityAsync">Save amenity</button>
+					@if (editing.AmenityId != 0)
+					{
+						<button class="btn btn-outline-secondary" @onclick="() => editing = new Amenity()">Cancel</button>
+					}
+				</div>
+			</div>
+		</div>
+	}
+}
+
+@code {
+	private sealed class DayRow
+	{
+		public DayOfWeek Day { get; init; }
+		public bool IsClosed { get; set; }
+		public string Opens { get; set; } = "06:00";
+		public string Closes { get; set; } = "22:00";
+	}
+
+	private bool isLoading = true;
+	private bool canConfigure;
+	private bool busy;
+	private int userId;
+	private string tab = "rules";
+	private string? message;
+	private bool messageOk;
+
+	private readonly Dictionary<string, string> values = new();
+	private List<Amenity> amenities = new();
+	private List<FacilityClosure> closures = new();
+	private List<DayRow> week = new();
+	private int scopeId;
+	private Amenity editing = new();
+
+	private DateTime closureDate = DateTime.Today.AddDays(1);
+	private string closureReason = string.Empty;
+	private int closureAmenityId;
+
+	protected override async Task OnInitializedAsync()
+	{
+		var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		int.TryParse(state.User.FindFirstValue(ClaimTypes.NameIdentifier), out userId);
+
+		await using var db = await DbFactory.CreateDbContextAsync();
+		canConfigure = await FacilityService.CanConfigureAsync(db, userId);
+		if (canConfigure)
+		{
+			await ReloadAsync(db);
+		}
+
+		isLoading = false;
+	}
+
+	private async Task ReloadAsync(WellnessCenterContext db)
+	{
+		await FacilityRules.ReloadAsync(db);
+		values.Clear();
+		foreach (var def in SettingCatalog.All)
+		{
+			values[def.Key] = FacilityRules.Current.Text(def.Key);
+		}
+
+		amenities = await db.Amenities.AsNoTracking().OrderBy(a => a.Name).ToListAsync();
+		closures = await db.FacilityClosures.AsNoTracking().Where(c => c.Date >= DateTime.Today).OrderBy(c => c.Date).ToListAsync();
+		await LoadWeekAsync(db);
+	}
+
+	private async Task LoadWeekAsync(WellnessCenterContext db)
+	{
+		var rows = await FacilityService.GetWeekAsync(db, scopeId == 0 ? null : scopeId);
+		week = rows.Select(r => new DayRow
+		{
+			Day = r.Day,
+			IsClosed = r.IsClosed,
+			Opens = r.IsClosed ? "06:00" : r.OpensAt.ToString(@"hh\:mm"),
+			Closes = r.IsClosed ? "22:00" : r.ClosesAt.ToString(@"hh\:mm")
+		}).ToList();
+	}
+
+	private void SetFlag(string key, ChangeEventArgs e) => values[key] = e.Value is true ? "true" : "false";
+
+	private void Report(FacilityResult result)
+	{
+		message = result.Message;
+		messageOk = result.Success;
+	}
+
+	private async Task SaveRulesAsync()
+	{
+		busy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var result = await FacilityService.SaveRulesAsync(db, userId, values);
+			Report(result);
+			await ReloadAsync(db);
+		}
+		finally
+		{
+			busy = false;
+		}
+	}
+
+	private async Task ScopeChangedAsync(ChangeEventArgs e)
+	{
+		int.TryParse(e.Value?.ToString(), out scopeId);
+		await using var db = await DbFactory.CreateDbContextAsync();
+		await LoadWeekAsync(db);
+	}
+
+	private async Task SaveHoursAsync()
+	{
+		var input = new List<HoursInput>();
+		foreach (var row in week)
+		{
+			if (!TimeSpan.TryParse(row.Opens, CultureInfo.InvariantCulture, out var opens)
+				|| !TimeSpan.TryParse(row.Closes, CultureInfo.InvariantCulture, out var closes))
+			{
+				Report(new FacilityResult(false, $"{row.Day}: enter an opening and closing time."));
+				return;
+			}
+
+			input.Add(new HoursInput(row.Day, row.IsClosed, opens, closes));
+		}
+
+		busy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			Report(await FacilityService.SaveHoursAsync(db, userId, scopeId == 0 ? null : scopeId, input));
+			await LoadWeekAsync(db);
+		}
+		finally
+		{
+			busy = false;
+		}
+	}
+
+	private async Task AddClosureAsync()
+	{
+		busy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var result = await FacilityService.AddClosureAsync(db, userId, closureDate, closureReason, closureAmenityId == 0 ? null : closureAmenityId);
+			Report(result);
+			if (result.Success)
+			{
+				closureReason = string.Empty;
+			}
+
+			await ReloadAsync(db);
+		}
+		finally
+		{
+			busy = false;
+		}
+	}
+
+	private async Task RemoveClosureAsync(int closureId)
+	{
+		busy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			Report(await FacilityService.RemoveClosureAsync(db, userId, closureId));
+			await ReloadAsync(db);
+		}
+		finally
+		{
+			busy = false;
+		}
+	}
+
+	private void EditAmenity(Amenity a)
+	{
+		editing = new Amenity
+		{
+			AmenityId = a.AmenityId,
+			Name = a.Name,
+			Description = a.Description,
+			IsActive = a.IsActive,
+			UsesFacilityHours = a.UsesFacilityHours,
+			MinAge = a.MinAge,
+			MinTier = a.MinTier,
+			RequiresActiveMembership = a.RequiresActiveMembership,
+			GuestsAllowed = a.GuestsAllowed,
+			RequiresWaiver = a.RequiresWaiver,
+			Capacity = a.Capacity
+		};
+	}
+
+	private async Task SaveAmenityAsync()
+	{
+		busy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var result = await FacilityService.SaveAmenityAsync(db, userId, editing);
+			Report(result);
+			if (result.Success)
+			{
+				editing = new Amenity();
+			}
+
+			await ReloadAsync(db);
+		}
+		finally
+		{
+			busy = false;
+		}
+	}
+
+	private async Task DeleteAmenityAsync(Amenity a)
+	{
+		busy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			Report(await FacilityService.DeleteAmenityAsync(db, userId, a.AmenityId));
+			if (scopeId == a.AmenityId)
+			{
+				scopeId = 0;
+			}
+
+			await ReloadAsync(db);
+		}
+		finally
+		{
+			busy = false;
+		}
+	}
+}

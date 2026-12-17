@@ -18,8 +18,8 @@ namespace Wellness_Center_Management_System.Services
     // The Queue methods only add to the context, so the caller saves them together with the change they describe.
     public static class NotificationEvents
     {
-        public const int ReminderLeadHours = 24;
-        public const int RenewalNoticeDays = 3;
+        public static int ReminderLeadHours => FacilityRules.Int(SettingCatalog.ReminderLeadHours);
+        public static int RenewalNoticeDays => FacilityRules.Int(SettingCatalog.RenewalNoticeDays);
 
         // Dependents don't have a login of their own, so their notices go to the primary guardian.
         private sealed record Target(int UserId, string? Dependent);

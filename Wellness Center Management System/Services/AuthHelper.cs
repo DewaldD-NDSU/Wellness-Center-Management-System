@@ -6,6 +6,25 @@ namespace Wellness_Center_Management_System.Services
 {
     public static class AuthHelper
     {
+        public const string StaffRoleClaim = "StaffRole";
+
+        // A deactivated account can't sign in, and an open session stops working the next time it is checked.
+        public static bool IsActive(User user) => user switch
+        {
+            Member m => m.MembershipStatus != MemberMembershipStatus.Inactive,
+            HouseholdAccount h => h.AccountStatus != HouseholdAccountStatus.Inactive,
+            Staff s => s.Status != StaffStatus.Inactive,
+            _ => true
+        };
+
+        // The part of a sign-in that can change while someone is signed in: their identity, role and permissions.
+        public static string Fingerprint(ClaimsPrincipal principal) =>
+            string.Join('|', principal.Claims
+                .Where(c => c.Type == ClaimTypes.NameIdentifier || c.Type == ClaimTypes.Role
+                    || c.Type == Permissions.ClaimType || c.Type == StaffRoleClaim)
+                .Select(c => c.Type + "=" + c.Value)
+                .Order(StringComparer.Ordinal));
+
         // UserType doubles as the role claim, which is what [Authorize(Roles = ...)] checks.
         // Administrator staff also get an "Admin" role.
         public static ClaimsPrincipal CreatePrincipal(User user)
@@ -18,9 +37,18 @@ namespace Wellness_Center_Management_System.Services
                 new(ClaimTypes.Role, user.UserType ?? "User")
             };
 
-            if (user is Staff { Role: "Administrator" })
+            if (user is Staff staff)
             {
-                claims.Add(new Claim(ClaimTypes.Role, "Admin"));
+                claims.Add(new Claim(StaffRoleClaim, staff.Role));
+                if (staff.Role == RoleCatalog.Administrator)
+                {
+                    claims.Add(new Claim(ClaimTypes.Role, "Admin"));
+                }
+
+                foreach (var permission in RoleCatalog.PermissionsFor(staff.Role))
+                {
+                    claims.Add(new Claim(Permissions.ClaimType, permission));
+                }
             }
 
             return new ClaimsPrincipal(

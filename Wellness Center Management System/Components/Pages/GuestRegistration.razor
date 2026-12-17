@@ -5,6 +5,7 @@
 @using Microsoft.EntityFrameworkCore
 @using Wellness_Center_Management_System.Data
 @using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
 
 @inject IDbContextFactory<WellnessCenterContext> DbFactory
 
@@ -15,7 +16,7 @@
     <p>Register for a day at the Wellness Center.</p>
 
     <div class="card p-4 mb-4">
-        <h4>Day Pass Price: $10.00</h4>
+        <h4>Day Pass Price: $@DayPassPrice.ToString("F2")</h4>
 
         @if (savedPass is null)
         {
@@ -80,7 +81,7 @@
                 <hr />
 
                 <h5>Payment Summary</h5>
-                <p>Guest Day Pass: $10.00</p>
+                <p>Guest Day Pass: $@DayPassPrice.ToString("F2")</p>
                 <p>Payment Status: Pending</p>
                 <p class="text-muted">
                 </p>
@@ -121,9 +122,10 @@
 @code {
     private GuestDayPass guest = new()
     {
-        VisitDate = DateTime.Today,
-        Amount = 10.00m
+        VisitDate = DateTime.Today
     };
+
+    private static decimal DayPassPrice => FacilityRules.Decimal(SettingCatalog.GuestPrice);
 
     private bool waiverAccepted;
     private string signatureName = string.Empty;
@@ -162,7 +164,17 @@
 
         try
         {
-            guest.Amount = 10.00m;
+            await using var db =
+                await DbFactory.CreateDbContextAsync();
+
+            var limits = await FacilityService.CheckGuestVisitAsync(db, guest.Email, guest.VisitDate);
+            if (!limits.Allowed)
+            {
+                message = limits.Reason ?? "Guest passes aren't available for that date.";
+                return;
+            }
+
+            guest.Amount = DayPassPrice;
             guest.PaymentStatus = BillingPaymentStatus.Pending;
             guest.PassStatus = GuestDayPassStatus.Pending;
 
@@ -173,9 +185,6 @@
             // This is not cryptographic signature verification.
             guest.RecordWaiverSignature(
                 $"Typed-name acknowledgment: {signatureName.Trim()}");
-
-            await using var db =
-                await DbFactory.CreateDbContextAsync();
 
             db.GuestDayPasses.Add(guest);
 

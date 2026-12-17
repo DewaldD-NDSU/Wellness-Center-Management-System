@@ -92,7 +92,23 @@
             </div>
         </AuthorizeView>
 
+        <AuthorizeView Roles="Member,Staff">
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="policies">
+                    <span class="bi bi-file-earmark-check" aria-hidden="true"></span>
+                    Waivers & Policies
+                </NavLink>
+            </div>
+        </AuthorizeView>
+
         <AuthorizeView Roles="Admin">
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="policy-manager">
+                    <span class="bi bi-journal-check" aria-hidden="true"></span>
+                    Policy Manager
+                </NavLink>
+            </div>
+
             <div class="nav-item px-3">
                 <NavLink class="nav-link" href="billing-manager">
                     <span class="bi bi-arrow-repeat" aria-hidden="true"></span>
@@ -161,12 +177,14 @@
             </NavLink>
         </div>
 
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="reports">
-                <span class="bi bi-bar-chart" aria-hidden="true"></span>
-                Reports
-            </NavLink>
-        </div>
+        <AuthorizeView Roles="Admin">
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="reports">
+                    <span class="bi bi-bar-chart" aria-hidden="true"></span>
+                    Reports
+                </NavLink>
+            </div>
+        </AuthorizeView>
 
         <AuthorizeView Roles="Staff">
             <div class="nav-item px-3">
@@ -195,10 +213,56 @@
                 Select Membership
             </NavLink>
         </div>
-        <NavLink class="nav-link" href="services">
-            <span class="bi bi-grid" aria-hidden="true"></span>
-            Services
-        </NavLink>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="amenities">
+                <span class="bi bi-clock" aria-hidden="true"></span>
+                Hours & Amenities
+            </NavLink>
+        </div>
+
+        <AuthorizeView Roles="Admin">
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="user-admin">
+                    <span class="bi bi-people" aria-hidden="true"></span>
+                    Users & Roles
+                </NavLink>
+            </div>
+
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="facility-settings">
+                    <span class="bi bi-sliders" aria-hidden="true"></span>
+                    Facility Settings
+                </NavLink>
+            </div>
+
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="audit-log">
+                    <span class="bi bi-shield-check" aria-hidden="true"></span>
+                    Audit Log
+                </NavLink>
+            </div>
+
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="members">
+                    <span class="bi bi-person-lines-fill" aria-hidden="true"></span>
+                    Members
+                </NavLink>
+            </div>
+
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="memberships">
+                    <span class="bi bi-credit-card-2-front" aria-hidden="true"></span>
+                    Membership Plans
+                </NavLink>
+            </div>
+
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="services">
+                    <span class="bi bi-grid" aria-hidden="true"></span>
+                    Services
+                </NavLink>
+            </div>
+        </AuthorizeView>
 
     </nav>
 </div>

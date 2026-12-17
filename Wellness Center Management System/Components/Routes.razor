@@ -4,8 +4,7 @@
             <NotAuthorized>
                 @if (context.User.Identity?.IsAuthenticated == true)
                 {
-                    <h1>Access denied</h1>
-                    <p>Your account does not have permission to view this page.</p>
+                    <AccessDeniedNotice />
                 }
                 else
                 {

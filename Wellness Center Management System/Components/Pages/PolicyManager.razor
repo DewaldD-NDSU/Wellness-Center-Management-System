@@ -1,0 +1,331 @@
+@page "/policy-manager"
+@attribute [Authorize(Policy = Permissions.ManagePolicies)]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NavigationManager Navigation
+
+<PageTitle>Policy Manager</PageTitle>
+
+<h1>Policy Manager</h1>
+
+@if (isLoading)
+{
+	<p>Loading...</p>
+}
+else if (!isManager)
+{
+	<p class="text-danger">Only managers can maintain waivers and policies.</p>
+}
+else
+{
+	<p>
+		Waivers and policies are kept as versions. Publishing a new version replaces the one in effect, and every version stays on record
+		along with who signed it. Only drafts can be edited or deleted.
+	</p>
+
+	@if (!string.IsNullOrEmpty(message))
+	{
+		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")">@message</div>
+	}
+
+	<ul class="nav nav-tabs mb-3">
+		<li class="nav-item"><button class="nav-link @(tab == "documents" ? "active" : "")" @onclick='() => tab = "documents"'>Documents</button></li>
+		<li class="nav-item"><button class="nav-link @(tab == "log" ? "active" : "")" @onclick="ShowLogAsync">Consent records</button></li>
+	</ul>
+
+	@if (tab == "documents")
+	{
+		<a class="btn btn-primary mb-3" href="policy-manager/new">New document</a>
+
+		<table class="table align-middle">
+			<thead>
+				<tr>
+					<th>Document</th>
+					<th>Applies to</th>
+					<th>Status</th>
+					<th>Current signatures</th>
+					<th></th>
+				</tr>
+			</thead>
+			<tbody>
+				@foreach (var row in documents)
+				{
+					var d = row.Document;
+					<tr>
+						<td>
+							<a href="policies/@d.DocumentId">@d.DocumentType</a> <small class="text-muted">v@(d.Version)</small>
+							@if (d.RequiredForParticipation)
+							{
+								<span class="badge text-bg-dark">Required</span>
+							}
+							<br /><small class="text-muted">@d.KindName@(d.ValidMonths is int m ? $", valid {m} months" : ", no expiry")</small>
+						</td>
+						<td>@PolicyService.AudienceName(d.Audience)</td>
+						<td>
+							<span class="badge @StatusClass(d.Status)">@PolicyService.StatusName(d.Status)</span>
+							<br />
+							<small class="text-muted">
+								@if (d.Status == PolicyDocumentStatus.Draft)
+								{
+									<span>Started @BillingService.ToLocal(d.CreatedAt).ToString("MMM d, yyyy") by @d.CreatedByName</span>
+								}
+								else if (d.PublishedAt is DateTime published)
+								{
+									<span>Published @BillingService.ToLocal(published).ToString("MMM d, yyyy") by @d.PublishedByName</span>
+								}
+							</small>
+						</td>
+						<td>
+							@if (d.Status == PolicyDocumentStatus.Active)
+							{
+								<span>@row.Current of @row.Applicable</span>
+								@if (row.Applicable > row.Current)
+								{
+									<br /><small class="text-muted">@(row.Applicable - row.Current) still to sign</small>
+								}
+							}
+							else
+							{
+								<span class="text-muted">—</span>
+							}
+						</td>
+						<td class="text-end text-nowrap">
+							<button class="btn btn-sm btn-outline-secondary" @onclick="() => ShowLogForAsync(d.DocumentType)">Records</button>
+							@if (d.Status == PolicyDocumentStatus.Draft)
+							{
+								<a class="btn btn-sm btn-outline-primary" href="policy-manager/@d.DocumentId">Edit</a>
+								<button class="btn btn-sm btn-success" disabled="@isBusy" @onclick="() => StartPublish(d)">Publish</button>
+								<button class="btn btn-sm btn-outline-danger" disabled="@isBusy" @onclick="() => DeleteDraftAsync(d.DocumentId)">Delete</button>
+							}
+							else
+							{
+								@if (d.Status != PolicyDocumentStatus.Retired && d.Status != PolicyDocumentStatus.Superseded)
+								{
+									<button class="btn btn-sm btn-outline-primary" disabled="@isBusy" @onclick="() => ReviseAsync(d.DocumentId)">New version</button>
+									<button class="btn btn-sm btn-outline-danger" disabled="@isBusy" @onclick="() => StartRetire(d)">Retire</button>
+								}
+							}
+						</td>
+					</tr>
+					@if (publishing?.DocumentId == d.DocumentId)
+					{
+						<tr>
+							<td colspan="5">
+								<div class="alert alert-warning mb-0">
+									Publishing <strong>@d.DocumentType @d.Version</strong> puts it in effect now@(d.Kind == PolicyKind.Waiver || d.RequiredForParticipation ? " and replaces the version currently in effect" : "").
+									@if (d.RequiresReacceptance)
+									{
+										<span>People who signed an earlier version will be asked to sign this one again.</span>
+									}
+									<div class="form-check mt-2">
+										<input id="notify" class="form-check-input" type="checkbox" @bind="notifyMembers" />
+										<label class="form-check-label" for="notify">Notify the people it applies to</label>
+									</div>
+									<div class="mt-2">
+										<button class="btn btn-sm btn-success" disabled="@isBusy" @onclick="PublishAsync">Yes, publish it</button>
+										<button class="btn btn-sm btn-outline-secondary" disabled="@isBusy" @onclick="() => publishing = null">Cancel</button>
+									</div>
+								</div>
+							</td>
+						</tr>
+					}
+
+					@if (retiring?.DocumentId == d.DocumentId)
+					{
+						<tr>
+							<td colspan="5">
+								<div class="alert alert-warning mb-0">
+									Retiring <strong>@d.DocumentType @d.Version</strong> withdraws it without a replacement. Nobody is asked to sign it, and it no longer blocks participation. The record of signatures is kept.
+									<input class="form-control mt-2" maxlength="300" placeholder="Reason (optional)" @bind="retireReason" @bind:event="oninput" />
+									<div class="mt-2">
+										<button class="btn btn-sm btn-danger" disabled="@isBusy" @onclick="RetireAsync">Yes, retire it</button>
+										<button class="btn btn-sm btn-outline-secondary" disabled="@isBusy" @onclick="() => retiring = null">Cancel</button>
+									</div>
+								</div>
+							</td>
+						</tr>
+					}
+				}
+			</tbody>
+		</table>
+	}
+	else
+	{
+		<div class="row g-2 mb-3">
+			<div class="col-md-4">
+				<select class="form-select" value="@logType" @onchange="LogTypeChanged">
+					<option value="">All documents</option>
+					@foreach (var type in documents.Select(r => r.Document.DocumentType).Distinct().OrderBy(t => t))
+					{
+						<option value="@type">@type</option>
+					}
+				</select>
+			</div>
+		</div>
+
+		@if (log.Count == 0)
+		{
+			<p>No signatures have been recorded.</p>
+		}
+		else
+		{
+			<table class="table table-sm align-middle">
+				<thead>
+					<tr><th>Signed</th><th>Document</th><th>Signed for</th><th>Signed by</th><th>Typed name</th><th>Expires</th><th>Record</th></tr>
+				</thead>
+				<tbody>
+					@foreach (var row in log)
+					{
+						var c = row.Consent;
+						<tr>
+							<td>@(c.SignedTimestamp is DateTime at ? BillingService.ToLocal(at).ToString("MMM d, yyyy h:mm tt") : "")</td>
+							<td>@c.DocumentType <small class="text-muted">v@(c.Version)</small>@(row.DocumentStatus is PolicyDocumentStatus.Superseded or PolicyDocumentStatus.Retired ? " (earlier version)" : "")</td>
+							<td>@row.SubjectName</td>
+							<td>@(row.SignerName ?? "—")</td>
+							<td>@(c.SignatureName ?? "—")</td>
+							<td>@(c.ExpiresAt is DateTime until ? BillingService.ToLocal(until).ToString("MMM d, yyyy") : "—")</td>
+							<td>
+								@if (row.SignatureIntact is true)
+								{
+									<span class="badge text-bg-success">Verified</span>
+								}
+								else if (row.SignatureIntact is false)
+								{
+									<span class="badge text-bg-danger">Does not match</span>
+								}
+								else
+								{
+									<span class="badge text-bg-light border">Earlier record</span>
+								}
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+			<p class="text-muted">Showing the most recent @log.Count signatures.</p>
+		}
+	}
+}
+
+@code {
+	private List<PolicyRow> documents = new();
+	private List<ConsentRow> log = new();
+	private string tab = "documents";
+	private string logType = string.Empty;
+	private PolicyDocument? publishing;
+	private PolicyDocument? retiring;
+	private bool notifyMembers = true;
+	private string retireReason = string.Empty;
+	private int userId;
+	private bool isManager;
+	private bool isLoading = true;
+	private bool isBusy;
+	private string? message;
+	private bool messageIsError;
+
+	protected override async Task OnInitializedAsync()
+	{
+		var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		int.TryParse(state.User.FindFirstValue(ClaimTypes.NameIdentifier), out userId);
+
+		await using var db = await DbFactory.CreateDbContextAsync();
+		isManager = await PolicyService.CanManageAsync(db, userId);
+		if (isManager)
+		{
+			documents = await PolicyService.GetDocumentsAsync(db);
+		}
+
+		isLoading = false;
+	}
+
+	private async Task LoadAsync()
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		documents = await PolicyService.GetDocumentsAsync(db);
+		if (tab == "log")
+		{
+			log = await PolicyService.GetConsentLogAsync(db, logType);
+		}
+	}
+
+	private async Task ShowLogAsync()
+	{
+		tab = "log";
+		await LoadAsync();
+	}
+
+	private async Task ShowLogForAsync(string documentType)
+	{
+		logType = documentType;
+		await ShowLogAsync();
+	}
+
+	private async Task LogTypeChanged(ChangeEventArgs e)
+	{
+		logType = e.Value?.ToString() ?? string.Empty;
+		await LoadAsync();
+	}
+
+	private void StartPublish(PolicyDocument document)
+	{
+		retiring = null;
+		publishing = document;
+		notifyMembers = true;
+	}
+
+	private void StartRetire(PolicyDocument document)
+	{
+		publishing = null;
+		retiring = document;
+		retireReason = string.Empty;
+	}
+
+	private async Task RunAsync(Func<WellnessCenterContext, Task<PolicyResult>> action, bool openDraft = false)
+	{
+		isBusy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var result = await action(db);
+			message = result.Message;
+			messageIsError = !result.Succeeded;
+			publishing = null;
+			retiring = null;
+
+			if (openDraft && result.Succeeded && result.DocumentId is int id)
+			{
+				Navigation.NavigateTo($"policy-manager/{id}");
+				return;
+			}
+		}
+		finally
+		{
+			isBusy = false;
+		}
+
+		await LoadAsync();
+	}
+
+	private Task PublishAsync() => RunAsync(db => PolicyService.PublishAsync(db, userId, publishing!.DocumentId, notifyMembers));
+
+	private Task RetireAsync() => RunAsync(db => PolicyService.RetireAsync(db, userId, retiring!.DocumentId, retireReason));
+
+	private Task DeleteDraftAsync(int documentId) => RunAsync(db => PolicyService.DeleteDraftAsync(db, userId, documentId));
+
+	private Task ReviseAsync(int documentId) => RunAsync(db => PolicyService.CreateRevisionAsync(db, userId, documentId), openDraft: true);
+
+	private static string StatusClass(PolicyDocumentStatus status) => status switch
+	{
+		PolicyDocumentStatus.Active => "text-bg-success",
+		PolicyDocumentStatus.Draft => "text-bg-info",
+		PolicyDocumentStatus.Superseded => "text-bg-secondary",
+		_ => "text-bg-dark"
+	};
+}

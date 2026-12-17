@@ -101,11 +101,11 @@
 								<td>
 									@if (consentOnFile.Contains(dependent.UserId))
 									{
-										<span class="badge bg-success">On file</span>
+										<span class="badge bg-success">Current</span>
 									}
 									else
 									{
-										<span class="badge bg-secondary">None</span>
+										<a href="policies" class="badge bg-warning text-dark text-decoration-none">Needs signing</a>
 									}
 								</td>
 								<td class="text-end text-nowrap">
@@ -232,7 +232,8 @@
 							<InputCheckbox id="dep-consent" class="form-check-input" @bind-Value="form.GuardianConsent" />
 							<label for="dep-consent" class="form-check-label">
 								I am this child's parent or legal guardian and I consent to their
-								participation in youth programs.
+								participation in youth programs under the
+								<a href="policies" target="_blank">Youth Participation Consent</a>.
 							</label>
 						</div>
 					}
@@ -370,15 +371,9 @@
 			.GroupBy(x => x.MemberId)
 			.ToDictionary(g => g.Key, g => g.ToList());
 
-		var consentIds = await db.PolicyConsents
-			.AsNoTracking()
-			.Where(c => dependentIds.Contains(c.MemberId)
-				&& c.DocumentType == YouthConsentDocument
-				&& c.SignedTimestamp != null)
-			.Select(c => c.MemberId)
-			.ToListAsync();
-
-		consentOnFile = consentIds.ToHashSet();
+		// "On file" now means every required waiver and consent for the dependent is current, not just that one was once signed.
+		var checks = await PolicyService.CheckParticipationAsync(db, dependentIds);
+		consentOnFile = checks.Where(c => c.Value.Allowed).Select(c => c.Key).ToHashSet();
 	}
 
 	private void ToggleRegistrations(int dependentId) =>
@@ -549,14 +544,8 @@
 					.Append(dependent.UserId)
 					.ToList();
 
-				var consent = new PolicyConsent
-				{
-					MemberId = dependent.UserId,
-					DocumentType = YouthConsentDocument,
-					Version = YouthConsentVersion
-				};
-				consent.RecordSignature($"guardian-{guardianId}-{Guid.NewGuid():N}");
-				db.PolicyConsents.Add(consent);
+				// Recorded against the version of the youth consent currently in effect, with the guardian as the signer.
+				await PolicyService.RecordConsentAsync(db, YouthConsentDocument, YouthConsentVersion, dependent.UserId, guardianId, guardianEntity.Name, useActiveVersion: true);
 
 				await db.SaveChangesAsync();
 				statusMessage = $"{dependent.Name} was added to your household.";

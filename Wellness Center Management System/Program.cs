@@ -1,11 +1,14 @@
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.AspNetCore.Identity;
 using System.Security.Claims;
 using Wellness_Center_Management_System.Components;
 using Wellness_Center_Management_System.Data;
 using Wellness_Center_Management_System.Models;
+using Wellness_Center_Management_System.Services;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -15,9 +18,11 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 // A factory (not a scoped DbContext) because Blazor Server components live for the whole circuit;
-// each operation creates and disposes its own short-lived context.
+// each operation creates and disposes its own short-lived context. The interceptor adds financial, membership, pricing and
+// policy changes to the audit trail wherever they are saved from.
 builder.Services.AddDbContextFactory<WellnessCenterContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"))
+        .AddInterceptors(new AuditSaveInterceptor()));
 
 // Cookie auth. The claims stored in the cookie are built in AuthHelper.CreatePrincipal.
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
@@ -27,9 +32,61 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.AccessDeniedPath = "/access-denied";
         options.ExpireTimeSpan = TimeSpan.FromHours(8);
         options.SlidingExpiration = true;
+
+        // The cookie is never readable from script and is only sent from this site.
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Lax;
+        options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+
+        // Checked on every page request: a deactivated account is signed out, and a changed role takes effect immediately.
+        options.Events.OnValidatePrincipal = async context =>
+        {
+            var path = context.Request.Path.Value ?? string.Empty;
+            if (Path.HasExtension(path) || path.StartsWith("/_framework", StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            var factory = context.HttpContext.RequestServices.GetRequiredService<IDbContextFactory<WellnessCenterContext>>();
+            var actor = AuditActor.From(context.HttpContext);
+            AccountSnapshot? snapshot = null;
+            if (int.TryParse(context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+            {
+                snapshot = await AccountSnapshots.GetAsync(factory, userId);
+            }
+
+            if (snapshot is null || !snapshot.Active)
+            {
+                context.RejectPrincipal();
+                await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                await AuditService.WriteAsync(new AuditEntry(AuditCategory.Security, AuditActions.SessionEnded,
+                    $"{actor.Name}'s session was ended because the account is deactivated or removed.", AuditSeverity.Warning,
+                    TargetType: "User", TargetId: actor.Id?.ToString(), Actor: actor));
+                return;
+            }
+
+            if (snapshot.Fingerprint != AuthHelper.Fingerprint(context.Principal!))
+            {
+                context.ReplacePrincipal(snapshot.Fresh);
+                context.ShouldRenew = true;
+            }
+        };
     });
-builder.Services.AddAuthorization();
+
+// Every permission is a policy of the same name: [Authorize(Policy = Permissions.ManageUsers)].
+builder.Services.AddAuthorization(options =>
+{
+    foreach (var (key, _) in Permissions.All)
+    {
+        options.AddPolicy(key, policy => policy.RequireClaim(Permissions.ClaimType, key));
+    }
+});
 builder.Services.AddCascadingAuthenticationState();
+
+// Keeps live Blazor circuits in step with the database and attributes each action to the signed-in person.
+builder.Services.AddScoped<AuthenticationStateProvider, RevalidatingAuthStateProvider>();
+builder.Services.AddScoped<CircuitHandler, AuditCircuitHandler>();
+builder.Services.AddHostedService<FacilityRulesRefresher>();
 
 builder.Services.AddQuickGridEntityFrameworkAdapter();
 
@@ -69,6 +126,10 @@ using (var scope = app.Services.CreateScope())
     using var db = factory.CreateDbContext();
     db.Database.Migrate();
     SeedData.Initialize(scope.ServiceProvider);
+
+    // Switched on only after seeding, so loading the sample data doesn't fill the audit trail with thousands of rows.
+    FacilityRules.ReloadAsync(db).GetAwaiter().GetResult();
+    AuditStore.Factory = factory;
 }
 
 // Configure the HTTP request pipeline.
@@ -86,6 +147,30 @@ app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages:
 app.UseHttpsRedirection();
 
 app.UseAuthentication();
+
+// Browser protections, and no caching of signed-in pages so private records don't linger in a shared computer's cache.
+app.Use(async (context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        var headers = context.Response.Headers;
+        headers["X-Content-Type-Options"] = "nosniff";
+        headers["X-Frame-Options"] = "DENY";
+        headers["Referrer-Policy"] = "same-origin";
+        headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+        if (context.User.Identity?.IsAuthenticated == true && !Path.HasExtension(context.Request.Path.Value))
+        {
+            headers["Cache-Control"] = "no-store";
+        }
+
+        return Task.CompletedTask;
+    });
+
+    // The audit trail names whoever made this request; Blazor events inside a circuit are attributed by AuditCircuitHandler.
+    AuditActor.Set(AuditActor.From(context));
+    await next();
+});
+
 app.UseAuthorization();
 app.UseAntiforgery();
 
@@ -102,6 +187,11 @@ app.MapPost("/logout", async (HttpContext httpContext, IAntiforgery antiforgery)
     catch (AntiforgeryValidationException)
     {
         return Results.BadRequest();
+    }
+
+    if (httpContext.User.Identity?.IsAuthenticated == true)
+    {
+        await AuditService.LogAsync(AuditCategory.Security, AuditActions.LoggedOut, $"{AuditActor.Current.Name} signed out.");
     }
 
     await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
@@ -146,6 +236,9 @@ app.MapPost("/deactivate-account", async (HttpContext httpContext, IAntiforgery 
     await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
     return Results.Redirect("/");
 }).RequireAuthorization();
+
+Wellness_Center_Management_System.Services.ReportEndpoints.MapReportEndpoints(app);
+app.MapAuditEndpoints();
 
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();

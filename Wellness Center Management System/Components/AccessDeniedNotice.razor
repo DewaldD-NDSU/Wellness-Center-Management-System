@@ -1,0 +1,36 @@
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthState
+
+<h1>Access denied</h1>
+<p>Your account does not have permission to view this page.</p>
+
+@code {
+	// The page that was refused; defaults to the current address.
+	[Parameter]
+	public string? Path { get; set; }
+
+	protected override async Task OnInitializedAsync()
+	{
+		// An interactive page renders once while prerendering and once in the live circuit; only the live one is recorded.
+		if (AssignedRenderMode is not null && !RendererInfo.IsInteractive)
+		{
+			return;
+		}
+
+		var state = await AuthState.GetAuthenticationStateAsync();
+		var actor = AuditActor.From(state.User);
+		var path = Path ?? Navigation.ToBaseRelativePath(Navigation.Uri);
+		var cut = path.IndexOfAny(new[] { '?', '#' });
+		if (cut >= 0)
+		{
+			path = path[..cut];
+		}
+
+		path = "/" + path.TrimStart('/');
+		await AuditService.WriteAsync(new AuditEntry(AuditCategory.Security, AuditActions.AccessDenied,
+			$"{actor.Name} was refused access to {AuditService.Trim(path, 150)}.", AuditSeverity.Warning, false,
+			"Page", AuditService.Trim(path, 100), Actor: actor));
+	}
+}

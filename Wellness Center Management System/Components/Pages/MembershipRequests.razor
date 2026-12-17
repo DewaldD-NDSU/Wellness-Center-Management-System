@@ -1,5 +1,5 @@
 @page "/membership-requests"
-@attribute [Authorize(Roles = "Staff")]
+@attribute [Authorize(Policy = Permissions.ManageMembers)]
 
 @using System.Security.Claims
 @using Microsoft.EntityFrameworkCore

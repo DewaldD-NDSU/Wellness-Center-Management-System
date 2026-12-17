@@ -23,6 +23,7 @@ namespace Wellness_Center_Management_System.Data
         public DbSet<Equipment> EquipmentItems { get; set; }
         public DbSet<MaintenanceEvent> MaintenanceEvents { get; set; }
         public DbSet<PolicyConsent> PolicyConsents { get; set; }
+        public DbSet<PolicyDocument> PolicyDocuments { get; set; }
         public DbSet<Household> Households { get; set; }
         public DbSet<MembershipPlan> MembershipPlans { get; set; }
         public DbSet<ServiceCatalog> ServiceCatalogs { get; set; }
@@ -40,9 +41,53 @@ namespace Wellness_Center_Management_System.Data
         public DbSet<NotificationPreference> NotificationPreferences { get; set; }
         public DbSet<Announcement> Announcements { get; set; }
 
+        public DbSet<AuditLog> AuditLogs { get; set; }
+        public DbSet<FacilitySetting> FacilitySettings { get; set; }
+        public DbSet<OperatingHours> OperatingHours { get; set; }
+        public DbSet<FacilityClosure> FacilityClosures { get; set; }
+        public DbSet<Amenity> Amenities { get; set; }
+
+        // The audit trail is append-only. Anything that tries to change or remove a row is stopped here, whatever page or service it came from.
+        private void GuardAuditTrail()
+        {
+            if (ChangeTracker.Entries<AuditLog>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
+            {
+                throw new InvalidOperationException("Audit records can't be changed or deleted.");
+            }
+        }
+
+        public override int SaveChanges(bool acceptAllChangesOnSuccess)
+        {
+            GuardAuditTrail();
+            return base.SaveChanges(acceptAllChangesOnSuccess);
+        }
+
+        public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+        {
+            GuardAuditTrail();
+            return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+
+            // Enums are stored as text so the audit table reads clearly on its own. The login lockout reads recent rows by action and target.
+            modelBuilder.Entity<AuditLog>().Property(a => a.Category).HasConversion<string>().HasMaxLength(30);
+            modelBuilder.Entity<AuditLog>().Property(a => a.Severity).HasConversion<string>().HasMaxLength(20);
+            modelBuilder.Entity<AuditLog>().HasIndex(a => a.Timestamp);
+            modelBuilder.Entity<AuditLog>().HasIndex(a => new { a.Action, a.TargetId, a.Timestamp });
+            modelBuilder.Entity<AuditLog>().HasIndex(a => new { a.Category, a.Timestamp });
+            modelBuilder.Entity<AuditLog>().HasIndex(a => new { a.ActorId, a.Timestamp });
+
+            // One row of hours per day for the facility or an amenity; one closure per date for the facility or an amenity.
+            modelBuilder.Entity<OperatingHours>().HasIndex(h => new { h.AmenityId, h.Day }).IsUnique().HasFilter(null);
+            modelBuilder.Entity<FacilityClosure>().HasIndex(c => new { c.Date, c.AmenityId });
+            modelBuilder.Entity<Amenity>().HasIndex(a => a.Name).IsUnique();
+            modelBuilder.Entity<OperatingHours>()
+                .HasOne<Amenity>().WithMany().HasForeignKey(h => h.AmenityId).OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<FacilityClosure>()
+                .HasOne<Amenity>().WithMany().HasForeignKey(c => c.AmenityId).OnDelete(DeleteBehavior.Cascade);
 
             modelBuilder.Entity<MembershipPlan>().Property(p => p.Price).HasPrecision(18, 2);
             modelBuilder.Entity<ServiceCatalog>().Property(s => s.Price).HasPrecision(18, 2);
@@ -80,6 +125,16 @@ namespace Wellness_Center_Management_System.Data
             modelBuilder.Entity<MaintenanceEvent>().HasIndex(e => new { e.TicketId, e.Timestamp });
             modelBuilder.Entity<MaintenanceEvent>().HasIndex(e => new { e.EquipmentId, e.Timestamp });
             modelBuilder.Entity<Equipment>().HasIndex(e => e.Location);
+            // A version number is used once per document; consents are read by person and by document, and every consent points at the version it signed.
+            modelBuilder.Entity<PolicyDocument>().HasIndex(d => new { d.DocumentType, d.Version }).IsUnique();
+            modelBuilder.Entity<PolicyDocument>().HasIndex(d => new { d.DocumentType, d.Status });
+            modelBuilder.Entity<PolicyConsent>().HasIndex(c => new { c.MemberId, c.DocumentType });
+            modelBuilder.Entity<PolicyConsent>().HasIndex(c => c.PolicyDocumentId);
+            modelBuilder.Entity<PolicyConsent>()
+                .HasOne<PolicyDocument>()
+                .WithMany()
+                .HasForeignKey(c => c.PolicyDocumentId)
+                .OnDelete(DeleteBehavior.Restrict);
 
             // Deleting a plan clears it from its members instead of blocking the delete.
             modelBuilder.Entity<Member>()

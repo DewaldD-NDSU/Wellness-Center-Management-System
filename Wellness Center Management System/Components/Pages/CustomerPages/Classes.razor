@@ -69,6 +69,15 @@
                 <strong>Membership status:</strong>
                 @participant.MembershipStatus
             </div>
+
+            @if (!participantCheck.Allowed)
+            {
+                <div class="alert alert-warning">
+                    <strong>@(IsDependentSelected ? $"{participant.Name} can't register yet." : "You can't register yet.")</strong>
+                    A current signature is needed on: @participantCheck.Describe().
+                    <a href="policies">Review and sign on Waivers &amp; Policies</a>
+                </div>
+            }
         }
 
         @foreach (var section in ProgramSections)
@@ -334,6 +343,9 @@
     private HashSet<int> registeringSessions = new();
     private Dictionary<int, string> registrationMessages = new();
 
+    // Required waivers and consents the selected participant is missing or that have expired.
+    private ParticipationCheck participantCheck = ParticipationCheck.Clear;
+
     // Sessions the selected participant already holds (confirmed or waitlisted), keyed by session id.
     private Dictionary<int, ReservationStatus> heldSessions = new();
 
@@ -374,6 +386,7 @@
                         ?? currentMember);
 
                     heldSessions = await LoadHeldSessionsAsync(context, participant!.UserId);
+                    participantCheck = await PolicyService.CheckParticipationAsync(context, participant.UserId);
                 }
             }
 
@@ -503,6 +516,7 @@
         await using (var context = await DbFactory.CreateDbContextAsync())
         {
             heldSessions = await LoadHeldSessionsAsync(context, selected.UserId);
+            participantCheck = await PolicyService.CheckParticipationAsync(context, selected.UserId);
         }
 
         foreach (var service in classes)
@@ -546,6 +560,12 @@
                 $"{who} membership is not active.");
         }
 
+        if (!participantCheck.Allowed)
+        {
+            service.EligibilityReasons.Add(
+                $"A current waiver or consent is required: {participantCheck.Describe()}.");
+        }
+
         if (participantPlan is null)
         {
             service.EligibilityReasons.Add(
@@ -576,6 +596,7 @@
         service.IsEligible =
             service.IsAvailable &&
             !wrongAudience &&
+            participantCheck.Allowed &&
             participant.MembershipStatus == MemberMembershipStatus.Active &&
             participantPlan is not null &&
             participantPlan.TierLevel >= service.PrerequisiteTier &&
@@ -721,6 +742,16 @@
             {
                 registrationMessages[sessionId] =
                     "Please select a membership plan before registering.";
+
+                return;
+            }
+
+            // Checked here as well as on the page, so a missing or expired waiver can't be bypassed.
+            var waiverCheck = await PolicyService.CheckParticipationAsync(context, member.UserId);
+            if (!waiverCheck.Allowed)
+            {
+                registrationMessages[sessionId] =
+                    $"{(isDependent ? $"{who} needs" : "You need")} a current signature on {waiverCheck.Describe()} before registering. You can sign on the Waivers & Policies page.";
 
                 return;
             }

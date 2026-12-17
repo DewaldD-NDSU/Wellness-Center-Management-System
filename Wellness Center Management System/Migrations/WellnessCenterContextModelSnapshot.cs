@@ -22,6 +22,55 @@ namespace Wellness_Center_Management_System.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("Wellness_Center_Management_System.Models.Amenity", b =>
+                {
+                    b.Property<int>("AmenityId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("AmenityId"));
+
+                    b.Property<int>("Capacity")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("GuestsAllowed")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("MinAge")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MinTier")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<bool>("RequiresActiveMembership")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("RequiresWaiver")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("UsesFacilityHours")
+                        .HasColumnType("bit");
+
+                    b.HasKey("AmenityId");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("Amenities");
+                });
+
             modelBuilder.Entity("Wellness_Center_Management_System.Models.Announcement", b =>
                 {
                     b.Property<int>("AnnouncementId")
@@ -123,6 +172,89 @@ namespace Wellness_Center_Management_System.Migrations
                     b.HasIndex("SessionId", "ParticipantId");
 
                     b.ToTable("AttendanceLogs");
+                });
+
+            modelBuilder.Entity("Wellness_Center_Management_System.Models.AuditLog", b =>
+                {
+                    b.Property<long>("AuditId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("AuditId"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<int?>("ActorId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ActorName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("ActorRole")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("Details")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Hash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("IpAddress")
+                        .HasMaxLength(45)
+                        .HasColumnType("nvarchar(45)");
+
+                    b.Property<string>("PreviousHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("Severity")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<bool>("Succeeded")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Summary")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("TargetId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("TargetType")
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<DateTime>("Timestamp")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("AuditId");
+
+                    b.HasIndex("Timestamp");
+
+                    b.HasIndex("ActorId", "Timestamp");
+
+                    b.HasIndex("Category", "Timestamp");
+
+                    b.HasIndex("Action", "TargetId", "Timestamp");
+
+                    b.ToTable("AuditLogs");
                 });
 
             modelBuilder.Entity("Wellness_Center_Management_System.Models.BillingAdjustment", b =>
@@ -400,6 +532,67 @@ namespace Wellness_Center_Management_System.Migrations
                     b.HasIndex("Location");
 
                     b.ToTable("EquipmentItems");
+                });
+
+            modelBuilder.Entity("Wellness_Center_Management_System.Models.FacilityClosure", b =>
+                {
+                    b.Property<int>("ClosureId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("ClosureId"));
+
+                    b.Property<int?>("AmenityId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedByName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("Date")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("ClosureId");
+
+                    b.HasIndex("AmenityId");
+
+                    b.HasIndex("Date", "AmenityId");
+
+                    b.ToTable("FacilityClosures");
+                });
+
+            modelBuilder.Entity("Wellness_Center_Management_System.Models.FacilitySetting", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("UpdatedById")
+                        .HasColumnType("int");
+
+                    b.Property<string>("UpdatedByName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("FacilitySettings");
                 });
 
             modelBuilder.Entity("Wellness_Center_Management_System.Models.GuestDayPass", b =>
@@ -856,6 +1049,37 @@ namespace Wellness_Center_Management_System.Migrations
                     b.ToTable("NotificationPreferences");
                 });
 
+            modelBuilder.Entity("Wellness_Center_Management_System.Models.OperatingHours", b =>
+                {
+                    b.Property<int>("OperatingHoursId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("OperatingHoursId"));
+
+                    b.Property<int?>("AmenityId")
+                        .HasColumnType("int");
+
+                    b.Property<TimeSpan>("ClosesAt")
+                        .HasColumnType("time");
+
+                    b.Property<int>("Day")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsClosed")
+                        .HasColumnType("bit");
+
+                    b.Property<TimeSpan>("OpensAt")
+                        .HasColumnType("time");
+
+                    b.HasKey("OperatingHoursId");
+
+                    b.HasIndex("AmenityId", "Day")
+                        .IsUnique();
+
+                    b.ToTable("OperatingHours");
+                });
+
             modelBuilder.Entity("Wellness_Center_Management_System.Models.PolicyConsent", b =>
                 {
                     b.Property<int>("ConsentId")
@@ -873,7 +1097,20 @@ namespace Wellness_Center_Management_System.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<int>("MemberId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("PolicyDocumentId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SignatureName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int?>("SignedByUserId")
                         .HasColumnType("int");
 
                     b.Property<DateTime?>("SignedTimestamp")
@@ -886,7 +1123,104 @@ namespace Wellness_Center_Management_System.Migrations
 
                     b.HasKey("ConsentId");
 
+                    b.HasIndex("PolicyDocumentId");
+
+                    b.HasIndex("MemberId", "DocumentType");
+
                     b.ToTable("PolicyConsents");
+                });
+
+            modelBuilder.Entity("Wellness_Center_Management_System.Models.PolicyDocument", b =>
+                {
+                    b.Property<int>("DocumentId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("DocumentId"));
+
+                    b.Property<int>("Audience")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(20000)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ChangeSummary")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("CreatedById")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CreatedByName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("DocumentType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("PublishedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("PublishedById")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PublishedByName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<bool>("RequiredForParticipation")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("RequiresReacceptance")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("RetiredReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Summary")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<int?>("SupersededByDocumentId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("ValidMonths")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("ValidSignaturesFrom")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Version")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.HasKey("DocumentId");
+
+                    b.HasIndex("DocumentType", "Status");
+
+                    b.HasIndex("DocumentType", "Version")
+                        .IsUnique();
+
+                    b.ToTable("PolicyDocuments");
                 });
 
             modelBuilder.Entity("Wellness_Center_Management_System.Models.ProgramSession", b =>
@@ -1196,6 +1530,14 @@ namespace Wellness_Center_Management_System.Migrations
                     b.HasDiscriminator().HasValue("Staff");
                 });
 
+            modelBuilder.Entity("Wellness_Center_Management_System.Models.FacilityClosure", b =>
+                {
+                    b.HasOne("Wellness_Center_Management_System.Models.Amenity", null)
+                        .WithMany()
+                        .HasForeignKey("AmenityId")
+                        .OnDelete(DeleteBehavior.Cascade);
+                });
+
             modelBuilder.Entity("Wellness_Center_Management_System.Models.NotificationDelivery", b =>
                 {
                     b.HasOne("Wellness_Center_Management_System.Models.Notification", "Notification")
@@ -1205,6 +1547,22 @@ namespace Wellness_Center_Management_System.Migrations
                         .IsRequired();
 
                     b.Navigation("Notification");
+                });
+
+            modelBuilder.Entity("Wellness_Center_Management_System.Models.OperatingHours", b =>
+                {
+                    b.HasOne("Wellness_Center_Management_System.Models.Amenity", null)
+                        .WithMany()
+                        .HasForeignKey("AmenityId")
+                        .OnDelete(DeleteBehavior.Cascade);
+                });
+
+            modelBuilder.Entity("Wellness_Center_Management_System.Models.PolicyConsent", b =>
+                {
+                    b.HasOne("Wellness_Center_Management_System.Models.PolicyDocument", null)
+                        .WithMany()
+                        .HasForeignKey("PolicyDocumentId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Wellness_Center_Management_System.Models.Member", b =>

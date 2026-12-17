@@ -835,6 +835,180 @@ namespace Wellness_Center_Management_System.Data
             EnsureMembershipLifecycle(context);
             EnsureNotifications(context);
             EnsureMaintenance(context);
+            EnsurePolicies(context);
+            EnsureFacilitySettings(context);
+        }
+
+        // Opening hours, closures and amenities so the facility-settings pages and the door reader have something to show.
+        // Each part is guarded so an administrator's later changes are never overwritten.
+        private static void EnsureFacilitySettings(WellnessCenterContext context)
+        {
+            if (!context.OperatingHours.Any(h => h.AmenityId == null))
+            {
+                foreach (var day in Enum.GetValues<DayOfWeek>())
+                {
+                    var weekend = day is DayOfWeek.Saturday or DayOfWeek.Sunday;
+                    context.OperatingHours.Add(new OperatingHours
+                    {
+                        Day = day,
+                        OpensAt = TimeSpan.FromHours(weekend ? 8 : 6),
+                        ClosesAt = TimeSpan.FromHours(weekend ? 20 : 22)
+                    });
+                }
+            }
+
+            if (!context.Amenities.Any())
+            {
+                context.Amenities.AddRange(
+                    new Amenity { Name = "Fitness Floor", Description = "Cardio machines, free weights and strength equipment.", MinAge = 14 },
+                    new Amenity { Name = "Group Fitness Studio", Description = "Classes and open studio time.", RequiresWaiver = true },
+                    new Amenity { Name = "Basketball Court", Description = "Full indoor court.", MinAge = 0 },
+                    new Amenity { Name = "Swimming Pool", Description = "Lap lanes and open swim.", UsesFacilityHours = false, GuestsAllowed = true, Capacity = 40 },
+                    new Amenity { Name = "Sauna and Steam Room", Description = "Adults on Standard or Premium plans.", MinAge = 18, MinTier = 2, GuestsAllowed = false, Capacity = 12 });
+                context.SaveChanges();
+
+                var pool = context.Amenities.First(a => a.Name == "Swimming Pool");
+                foreach (var day in Enum.GetValues<DayOfWeek>())
+                {
+                    var weekend = day is DayOfWeek.Saturday or DayOfWeek.Sunday;
+                    context.OperatingHours.Add(new OperatingHours
+                    {
+                        AmenityId = pool.AmenityId,
+                        Day = day,
+                        OpensAt = TimeSpan.FromHours(weekend ? 9 : 6),
+                        ClosesAt = TimeSpan.FromHours(weekend ? 18 : 20)
+                    });
+                }
+            }
+
+            if (!context.FacilityClosures.Any())
+            {
+                context.FacilityClosures.AddRange(
+                    new FacilityClosure { Date = new DateTime(2026, 12, 25), Reason = "Christmas Day", CreatedByName = "System" },
+                    new FacilityClosure { Date = new DateTime(2027, 1, 1), Reason = "New Year's Day", CreatedByName = "System" });
+            }
+
+            context.SaveChanges();
+        }
+
+        // The waivers and policies in effect, with signatures for the sample accounts so the rest of the app keeps working.
+        // Two accounts are left out on purpose so the blocking can be seen: Jules has no facility waiver and Kai's has expired.
+        // Guarded so it only ever runs once.
+        private static void EnsurePolicies(WellnessCenterContext context)
+        {
+            if (context.PolicyDocuments.Any())
+            {
+                return;
+            }
+
+            var now = DateTime.UtcNow;
+            var admin = context.Staff.Where(s => s.Role == "Administrator").OrderBy(s => s.UserId).FirstOrDefault();
+            var publishedAt = now.AddMonths(-14);
+
+            PolicyDocument Make(string type, string version, PolicyKind kind, PolicyAudience audience, string summary, string body, bool required, int? months) => new()
+            {
+                DocumentType = type,
+                Version = version,
+                Kind = kind,
+                Audience = audience,
+                Summary = summary,
+                Body = body,
+                RequiredForParticipation = required,
+                ValidMonths = months,
+                ValidSignaturesFrom = publishedAt,
+                Status = PolicyDocumentStatus.Active,
+                CreatedAt = publishedAt,
+                CreatedById = admin?.UserId ?? 0,
+                CreatedByName = admin?.Name ?? "System",
+                PublishedAt = publishedAt,
+                PublishedById = admin?.UserId,
+                PublishedByName = admin?.Name ?? "System"
+            };
+
+            var documents = new[]
+            {
+                Make("Terms of Service", "1.0", PolicyKind.Policy, PolicyAudience.Adults, "The terms you agree to when you create an account.", SeedPolicyTexts.TermsOfService, false, null),
+                Make("Facility Waiver", "1.0", PolicyKind.Waiver, PolicyAudience.Adults, "Assumption of risk and release for using the Wellness Center.", SeedPolicyTexts.FacilityWaiver, true, 12),
+                Make("Youth Participation Consent", "2.1", PolicyKind.Waiver, PolicyAudience.Dependents, "A guardian's consent for a child to take part in youth programs.", SeedPolicyTexts.YouthConsent, true, 12),
+                Make("Personal Training Agreement", "1.2", PolicyKind.Waiver, PolicyAudience.Adults, "How personal training sessions, cancellations and advice work.", SeedPolicyTexts.PersonalTrainingAgreement, false, 12),
+                Make("Facility Code of Conduct", "1.0", PolicyKind.Policy, PolicyAudience.Everyone, "What we expect from everyone who uses the facility.", SeedPolicyTexts.CodeOfConduct, false, null),
+                Make("Cancellation & Refund Policy", "1.0", PolicyKind.Policy, PolicyAudience.Everyone, "Cancelling reservations, appointments and memberships, and how refunds work.", SeedPolicyTexts.CancellationPolicy, false, null)
+            };
+            context.PolicyDocuments.AddRange(documents);
+            context.SaveChanges();
+
+            const string noWaiverEmail = "jules.anderson@example.com";
+            const string expiredWaiverEmail = "kai.thomas@example.com";
+
+            var members = context.Members.ToList();
+            var memberById = members.ToDictionary(m => m.UserId);
+            var dependentIds = AttendanceService.GetDependentIdsAsync(context, members).GetAwaiter().GetResult();
+            var guardianByHousehold = context.Households.ToDictionary(h => h.HouseholdId, h => h.PrimaryGuardianId);
+
+            int SignerFor(Member m) =>
+                dependentIds.Contains(m.UserId) && m.LinkedHouseholdId is int id && guardianByHousehold.TryGetValue(id, out var guardianId)
+                    ? guardianId
+                    : m.UserId;
+
+            // Signatures that were seeded before documents were managed now point at the version they signed.
+            var kai = members.FirstOrDefault(m => m.Email == expiredWaiverEmail);
+            var consents = context.PolicyConsents.ToList();
+            foreach (var consent in consents)
+            {
+                if (kai is not null && consent.MemberId == kai.UserId && consent.DocumentType == PolicyService.FacilityWaiver)
+                {
+                    consent.SignedTimestamp = now.AddMonths(-13);
+                }
+
+                var document = documents.FirstOrDefault(d => d.DocumentType == consent.DocumentType && d.Version == consent.Version);
+                if (document is null || consent.PolicyDocumentId is not null)
+                {
+                    continue;
+                }
+
+                consent.PolicyDocumentId = document.DocumentId;
+                if (memberById.TryGetValue(consent.MemberId, out var owner))
+                {
+                    consent.SignedByUserId = SignerFor(owner);
+                }
+
+                if (document.ValidMonths is int months && consent.SignedTimestamp is DateTime signed)
+                {
+                    consent.ExpiresAt = signed.AddMonths(months);
+                }
+            }
+
+            // Everyone else gets a current signature on each required document that applies to them.
+            var required = documents.Where(d => d.RequiredForParticipation).ToList();
+            foreach (var member in members.Where(m => m.Email != noWaiverEmail))
+            {
+                var isDependent = dependentIds.Contains(member.UserId);
+                foreach (var document in required.Where(d => PolicyService.Applies(d.Audience, isDependent)))
+                {
+                    if (consents.Any(c => c.MemberId == member.UserId && c.DocumentType == document.DocumentType && c.SignedTimestamp != null))
+                    {
+                        continue;
+                    }
+
+                    var signerId = SignerFor(member);
+                    var signerName = memberById.TryGetValue(signerId, out var signer) ? signer.Name : member.Name;
+                    var signedAt = now.AddDays(-(10 + member.UserId % 20));
+                    context.PolicyConsents.Add(new PolicyConsent
+                    {
+                        MemberId = member.UserId,
+                        DocumentType = document.DocumentType,
+                        Version = document.Version,
+                        PolicyDocumentId = document.DocumentId,
+                        SignedByUserId = signerId,
+                        SignatureName = signerName,
+                        SignedTimestamp = signedAt,
+                        ExpiresAt = document.ValidMonths is int months ? signedAt.AddMonths(months) : null,
+                        DigitalSignatureToken = PolicyService.ComputeToken(document, member.UserId, signerId, signerName, signedAt)
+                    });
+                }
+            }
+
+            context.SaveChanges();
         }
 
         // Equipment for the maintenance tickets (the seeded tickets already point at ids 1 to 4, so those come first), plus a

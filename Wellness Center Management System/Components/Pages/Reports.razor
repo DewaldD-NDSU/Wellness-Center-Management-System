@@ -1,0 +1,74 @@
+@page "/reports"
+@attribute [Authorize(Policy = Permissions.ViewReports)]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Reports</PageTitle>
+
+<h1>Reports</h1>
+
+@if (isLoading)
+{
+	<p>Loading...</p>
+}
+else if (!isManager)
+{
+	<p class="text-danger">Only managers can generate reports.</p>
+}
+else
+{
+	<p>Choose a report, pick a date range, and view it here, print it, or export it as a CSV file for a spreadsheet.</p>
+
+	<div class="row g-3">
+		<div class="col-md-4">
+			<div class="card h-100">
+				<div class="card-body">
+					<h2 class="h5">Membership</h2>
+					<p>Members by status and plan, new memberships, holds, cancellations and plan changes, and how often members visit.</p>
+					<a class="btn btn-primary" href="reports/membership">Open report</a>
+				</div>
+			</div>
+		</div>
+		<div class="col-md-4">
+			<div class="card h-100">
+				<div class="card-body">
+					<h2 class="h5">Financial</h2>
+					<p>Revenue, refunds and adjustments, every transaction, and which members still have unpaid balances.</p>
+					<a class="btn btn-primary" href="reports/financial">Open report</a>
+				</div>
+			</div>
+		</div>
+		<div class="col-md-4">
+			<div class="card h-100">
+				<div class="card-body">
+					<h2 class="h5">Attendance &amp; programs</h2>
+					<p>Enrollment, attendance and no-shows by program, session and room, and how full the sessions are.</p>
+					<a class="btn btn-primary" href="reports/attendance">Open report</a>
+				</div>
+			</div>
+		</div>
+	</div>
+}
+
+@code {
+	private bool isLoading = true;
+	private bool isManager;
+
+	protected override async Task OnInitializedAsync()
+	{
+		var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		if (int.TryParse(authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var userId))
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			isManager = await BillingAccess.IsManagerAsync(db, userId);
+		}
+
+		isLoading = false;
+	}
+}

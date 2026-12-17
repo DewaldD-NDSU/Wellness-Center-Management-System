@@ -1,0 +1,165 @@
+@page "/reports/{KindName}"
+@attribute [Authorize(Policy = Permissions.ViewReports)]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>@title</PageTitle>
+
+<p class="d-print-none"><a href="reports">&larr; All reports</a></p>
+<h1 class="d-print-none">@title</h1>
+
+@if (isLoading)
+{
+	<p>Loading...</p>
+}
+else if (!isManager)
+{
+	<p class="text-danger">Only managers can generate reports.</p>
+}
+else if (kind is null)
+{
+	<p class="text-danger">That report doesn't exist.</p>
+}
+else
+{
+	<ReportFilters @bind-From="from" @bind-To="to" Busy="isBusy" OnGenerate="GenerateAsync">
+		@if (kind == ReportKind.Membership)
+		{
+			<div class="col-auto">
+				<label class="form-label" for="statusFilter">Member list</label>
+				<select id="statusFilter" class="form-select" @bind="statusFilter">
+					<option value="">All statuses</option>
+					<option value="Active">Active</option>
+					<option value="Holding">On hold</option>
+					<option value="Inactive">Inactive</option>
+				</select>
+			</div>
+		}
+		else if (kind == ReportKind.Attendance)
+		{
+			<div class="col-auto">
+				<label class="form-label" for="serviceFilter">Program</label>
+				<select id="serviceFilter" class="form-select" @bind="serviceFilter">
+					<option value="0">All programs</option>
+					@foreach (var service in services)
+					{
+						<option value="@service.ServiceId">@service.ServiceName</option>
+					}
+				</select>
+			</div>
+		}
+	</ReportFilters>
+
+	@if (!string.IsNullOrEmpty(errorMessage))
+	{
+		<div class="alert alert-danger">@errorMessage</div>
+	}
+
+	@if (report is not null && lastRequest is not null)
+	{
+		<ReportViewer Data="report" ExportUrl="@lastRequest.ToExportUrl()" />
+	}
+}
+
+@code {
+	[Parameter] public string KindName { get; set; } = string.Empty;
+
+	private record ServiceOption(int ServiceId, string ServiceName);
+
+	private ReportKind? kind;
+	private string title = "Report";
+	private DateTime from = DateTime.Today.AddDays(-29);
+	private DateTime to = DateTime.Today;
+	private string statusFilter = string.Empty;
+	private int serviceFilter;
+	private List<ServiceOption> services = new();
+	private ReportData? report;
+	private ReportRequest? lastRequest;
+	private string? errorMessage;
+	private bool isLoading = true;
+	private bool isManager;
+	private bool isBusy;
+	private int userId;
+
+	protected override async Task OnParametersSetAsync()
+	{
+		isLoading = true;
+		report = null;
+		lastRequest = null;
+		errorMessage = null;
+		kind = Enum.TryParse<ReportKind>(KindName, true, out var parsed) && Enum.IsDefined(parsed) ? parsed : null;
+		title = kind switch
+		{
+			ReportKind.Membership => "Membership Report",
+			ReportKind.Financial => "Financial Report",
+			ReportKind.Attendance => "Attendance & Program Report",
+			_ => "Report"
+		};
+
+		var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		if (int.TryParse(authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out userId))
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			isManager = await BillingAccess.IsManagerAsync(db, userId);
+			if (isManager && kind == ReportKind.Attendance)
+			{
+				services = await db.ServiceCatalogs.AsNoTracking()
+					.OrderBy(s => s.ServiceName)
+					.Select(s => new ServiceOption(s.ServiceId, s.ServiceName))
+					.ToListAsync();
+			}
+		}
+
+		isLoading = false;
+		if (isManager && kind is not null)
+		{
+			await GenerateAsync();
+		}
+	}
+
+	private async Task GenerateAsync()
+	{
+		if (isBusy || kind is not ReportKind reportKind)
+		{
+			return;
+		}
+
+		isBusy = true;
+		errorMessage = null;
+		try
+		{
+			var status = Enum.TryParse<MemberMembershipStatus>(statusFilter, out var parsedStatus) ? parsedStatus : (MemberMembershipStatus?)null;
+			var request = new ReportRequest(
+				reportKind,
+				new ReportRange(from, to),
+				reportKind == ReportKind.Membership ? status : null,
+				reportKind == ReportKind.Attendance && serviceFilter > 0 ? serviceFilter : null);
+
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var result = await ReportService.BuildAsync(db, userId, request);
+			if (result.Data is null)
+			{
+				errorMessage = result.Error;
+				return;
+			}
+
+			report = result.Data;
+			lastRequest = request;
+		}
+		catch (Exception)
+		{
+			errorMessage = "The report couldn't be generated. Please try again.";
+		}
+		finally
+		{
+			isBusy = false;
+		}
+	}
+}

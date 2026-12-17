@@ -1,0 +1,209 @@
+@page "/policies"
+@page "/my-waivers"
+@attribute [Authorize]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Waivers &amp; Policies</PageTitle>
+
+<h1>Waivers &amp; Policies</h1>
+
+@if (isLoading)
+{
+	<p>Loading...</p>
+}
+else
+{
+	@if (!isStaff)
+	{
+		<p>
+			Waivers must be signed before you can register for classes or book appointments. Your signature is a typed
+			name, and it is kept with the date and time you signed. If a waiver changes or runs out, you will be asked to sign it again.
+		</p>
+
+		@if (subjects.Count == 0)
+		{
+			<p>Waivers are signed from a member account.</p>
+		}
+
+		@foreach (var subject in subjects)
+		{
+			<div class="card mb-3">
+				<div class="card-header d-flex justify-content-between">
+					<strong>@(subject.IsSelf ? $"{subject.Subject.Name} (you)" : subject.Subject.Name)</strong>
+					@if (subject.IsDependent)
+					{
+						<span class="text-muted">Dependent. You sign for them as their guardian.</span>
+					}
+				</div>
+				<table class="table mb-0 align-middle">
+					<thead>
+						<tr>
+							<th>Document</th>
+							<th>Status</th>
+							<th>Signed</th>
+							<th>Valid until</th>
+							<th></th>
+						</tr>
+					</thead>
+					<tbody>
+						@foreach (var requirement in subject.Requirements.OrderByDescending(r => r.Document.RequiredForParticipation).ThenBy(r => r.Document.DocumentType))
+						{
+							var document = requirement.Document;
+							<tr>
+								<td>
+									<a href="policies/@document.DocumentId?for=@subject.Subject.UserId">@document.DocumentType</a>
+									<small class="text-muted">v@(document.Version)</small>
+									@if (document.RequiredForParticipation)
+									{
+										<span class="badge text-bg-dark">Required</span>
+									}
+									<br /><small class="text-muted">@document.KindName</small>
+								</td>
+								<td><span class="badge @StateClass(requirement.State)">@PolicyService.StateText(requirement.State)</span></td>
+								<td>
+									@if (requirement.Consent?.SignedTimestamp is DateTime signed)
+									{
+										@BillingService.ToLocal(signed).ToString("MMM d, yyyy")
+										<br />
+										<small class="text-muted">v@(requirement.Consent.Version)</small>
+									}
+									else
+									{
+										<span class="text-muted">—</span>
+									}
+								</td>
+								<td>@(requirement.ExpiresAtUtc is DateTime until ? BillingService.ToLocal(until).ToString("MMM d, yyyy") : "—")</td>
+								<td class="text-end">
+									@if (requirement.IsCurrent)
+									{
+										<a class="btn btn-sm btn-outline-secondary" href="policies/@document.DocumentId?for=@subject.Subject.UserId">View</a>
+									}
+									else
+									{
+										<a class="btn btn-sm btn-primary" href="policies/@document.DocumentId?for=@subject.Subject.UserId">@document.ActionName</a>
+									}
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	}
+	else
+	{
+		<p>These are the waivers and policies currently in effect.</p>
+	}
+
+	@if (isStaff)
+	{
+		<table class="table align-middle">
+			<thead>
+				<tr><th>Document</th><th>Applies to</th><th>Effective</th><th>Summary</th></tr>
+			</thead>
+			<tbody>
+				@foreach (var document in library)
+				{
+					<tr>
+						<td><a href="policies/@document.DocumentId">@document.DocumentType</a> <small class="text-muted">v@(document.Version)</small></td>
+						<td>@PolicyService.AudienceName(document.Audience)</td>
+						<td>@(document.PublishedAt is DateTime at ? BillingService.ToLocal(at).ToString("MMM d, yyyy") : "—")</td>
+						<td>@document.Summary</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	}
+	else
+	{
+		var others = library.Where(d => !d.RequiredForParticipation).ToList();
+		if (others.Count > 0)
+		{
+			<h2 class="h4">Facility policies</h2>
+			<ul>
+				@foreach (var document in others)
+				{
+					<li><a href="policies/@document.DocumentId">@document.DocumentType</a>@(string.IsNullOrWhiteSpace(document.Summary) ? "" : " – " + document.Summary)</li>
+				}
+			</ul>
+		}
+
+		<h2 class="h4">My signing history</h2>
+		@if (history.Count == 0)
+		{
+			<p>Nothing has been signed yet.</p>
+		}
+		else
+		{
+			<table class="table table-sm align-middle">
+				<thead>
+					<tr><th>Signed</th><th>Document</th><th>For</th><th>Signed by</th><th>Version</th><th>Expires</th></tr>
+				</thead>
+				<tbody>
+					@foreach (var row in history)
+					{
+						var c = row.Consent;
+						<tr>
+							<td>@(c.SignedTimestamp is DateTime at ? BillingService.ToLocal(at).ToString("MMM d, yyyy h:mm tt") : "")</td>
+							<td>
+								@if (c.PolicyDocumentId is int documentId)
+								{
+									<a href="policies/@documentId?for=@c.MemberId">@c.DocumentType</a>
+								}
+								else
+								{
+									@c.DocumentType
+								}
+							</td>
+							<td>@row.SubjectName</td>
+							<td>@(row.SignerName ?? "—")<br /><small class="text-muted">@c.SignatureName</small></td>
+							<td>@c.Version@(row.DocumentStatus is PolicyDocumentStatus.Superseded or PolicyDocumentStatus.Retired ? " (earlier version)" : "")</td>
+							<td>@(c.ExpiresAt is DateTime until ? BillingService.ToLocal(until).ToString("MMM d, yyyy") : "—")</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		}
+	}
+}
+
+@code {
+	private List<SubjectStatus> subjects = new();
+	private List<PolicyDocument> library = new();
+	private List<ConsentRow> history = new();
+	private bool isStaff;
+	private bool isLoading = true;
+
+	protected override async Task OnInitializedAsync()
+	{
+		var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		int.TryParse(state.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId);
+		isStaff = state.User.IsInRole("Staff");
+
+		await using var db = await DbFactory.CreateDbContextAsync();
+		library = await PolicyService.GetLibraryAsync(db, userId, isStaff);
+		if (!isStaff)
+		{
+			subjects = await PolicyService.GetHouseholdStatusAsync(db, userId);
+			history = await PolicyService.GetHistoryAsync(db, userId);
+		}
+
+		isLoading = false;
+	}
+
+	private static string StateClass(WaiverState state) => state switch
+	{
+		WaiverState.Current => "text-bg-success",
+		WaiverState.Expired => "text-bg-danger",
+		WaiverState.NeedsResigning => "text-bg-warning",
+		_ => "text-bg-secondary"
+	};
+}

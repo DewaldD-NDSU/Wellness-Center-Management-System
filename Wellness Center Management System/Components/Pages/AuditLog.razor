@@ -1,0 +1,233 @@
+@page "/audit-log"
+@attribute [Authorize(Policy = Permissions.ViewAuditLog)]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+@using AuditRecord = Wellness_Center_Management_System.Models.AuditLog
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Audit log</PageTitle>
+
+<h1>Audit log</h1>
+
+<p>
+	A permanent record of sign-ins, refused access, role and permission changes, settings, and changes to money, memberships,
+	prices and policies. Records can be added but never edited or removed, and each one is chained to the one before it.
+</p>
+
+@if (isLoading)
+{
+	<p>Loading...</p>
+}
+else if (!canView)
+{
+	<p class="text-danger">Only an administrator can read the audit log.</p>
+}
+else
+{
+	<div class="row g-3 mb-3">
+		<div class="col-6 col-md-3"><div class="card"><div class="card-body py-2"><div class="small text-muted">Failed sign-ins (24 h)</div><div class="fs-4">@summary.FailedLogins</div></div></div></div>
+		<div class="col-6 col-md-3"><div class="card @(summary.Lockouts > 0 ? "border-danger" : "")"><div class="card-body py-2"><div class="small text-muted">Lockouts (24 h)</div><div class="fs-4">@summary.Lockouts</div></div></div></div>
+		<div class="col-6 col-md-3"><div class="card"><div class="card-body py-2"><div class="small text-muted">Access denied (24 h)</div><div class="fs-4">@summary.AccessDenied</div></div></div></div>
+		<div class="col-6 col-md-3"><div class="card"><div class="card-body py-2"><div class="small text-muted">Role changes (24 h)</div><div class="fs-4">@summary.RoleChanges</div></div></div></div>
+	</div>
+
+	<div class="row g-2 mb-3 align-items-end">
+		<div class="col-md-2"><label class="form-label small" for="from">From</label><input id="from" type="date" class="form-control" @bind="from" /></div>
+		<div class="col-md-2"><label class="form-label small" for="to">To</label><input id="to" type="date" class="form-control" @bind="to" /></div>
+		<div class="col-md-2">
+			<label class="form-label small" for="cat">Category</label>
+			<select id="cat" class="form-select" @bind="categoryText">
+				<option value="">All</option>
+				@foreach (var c in Enum.GetValues<AuditCategory>())
+				{
+					<option value="@c">@c</option>
+				}
+			</select>
+		</div>
+		<div class="col-md-2">
+			<label class="form-label small" for="sev">Severity</label>
+			<select id="sev" class="form-select" @bind="severityText">
+				<option value="">All</option>
+				@foreach (var s in Enum.GetValues<AuditSeverity>())
+				{
+					<option value="@s">@s</option>
+				}
+			</select>
+		</div>
+		<div class="col-md-4"><label class="form-label small" for="text">Search</label><input id="text" class="form-control" placeholder="Person, action or text" @bind="text" /></div>
+	</div>
+	<div class="mb-3 d-flex flex-wrap gap-2 align-items-center">
+		<div class="form-check me-2">
+			<input id="fail" class="form-check-input" type="checkbox" @bind="failuresOnly" />
+			<label class="form-check-label" for="fail">Refused or failed only</label>
+		</div>
+		<button class="btn btn-primary" @onclick="SearchAsync">Search</button>
+		<a class="btn btn-outline-primary" href="@ExportUrl" download data-enhance-nav="false">Export CSV</a>
+		<button class="btn btn-outline-secondary" disabled="@verifying" @onclick="VerifyAsync">Verify integrity</button>
+	</div>
+
+	@if (verification is not null)
+	{
+		<div class="alert @(verification.Intact ? "alert-success" : "alert-danger")">@verification.Message</div>
+	}
+
+	<p class="text-muted">@total.ToString("N0") record@(total == 1 ? "" : "s"), newest first. Times are shown in local time.</p>
+
+	<div class="table-responsive">
+		<table class="table table-sm align-middle">
+			<thead>
+				<tr><th>When</th><th>Category</th><th>Who</th><th>What</th><th></th></tr>
+			</thead>
+			<tbody>
+				@foreach (var row in rows)
+				{
+					<tr class="@RowClass(row)">
+						<td class="text-nowrap">@BillingService.ToLocal(row.Timestamp).ToString("MMM d, h:mm:ss tt")</td>
+						<td><span class="badge @SeverityClass(row.Severity)">@row.Category</span></td>
+						<td>@row.ActorName@if (!string.IsNullOrEmpty(row.ActorRole)){<br /><small class="text-muted">@row.ActorRole</small>}</td>
+						<td>
+							@row.Summary
+							@if (!row.Succeeded)
+							{
+								<span class="badge text-bg-danger ms-1">refused</span>
+							}
+							@if (expanded == row.AuditId)
+							{
+								<div class="small text-muted mt-1">
+									<div>Record #@row.AuditId · @row.Action@(row.TargetType is null ? "" : $" · {row.TargetType} {row.TargetId}")@(row.IpAddress is null ? "" : $" · from {row.IpAddress}")</div>
+									@if (!string.IsNullOrEmpty(row.Details))
+									{
+										<div>@row.Details</div>
+									}
+									<div class="font-monospace">Signature @row.Hash[..16]…</div>
+								</div>
+							}
+						</td>
+						<td><button class="btn btn-sm btn-link" @onclick="() => expanded = expanded == row.AuditId ? null : row.AuditId">@(expanded == row.AuditId ? "Hide" : "Details")</button></td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		@if (rows.Count == 0)
+		{
+			<p class="text-muted">No records match.</p>
+		}
+	</div>
+
+	<div class="d-flex gap-2 align-items-center">
+		<button class="btn btn-outline-secondary btn-sm" disabled="@(page == 0)" @onclick="() => GoToAsync(page - 1)">Newer</button>
+		<span class="small">Page @(page + 1) of @Math.Max(1, (total + PageSize - 1) / PageSize)</span>
+		<button class="btn btn-outline-secondary btn-sm" disabled="@((page + 1) * PageSize >= total)" @onclick="() => GoToAsync(page + 1)">Older</button>
+	</div>
+}
+
+@code {
+	private const int PageSize = 25;
+
+	private bool isLoading = true;
+	private bool canView;
+	private bool verifying;
+	private int userId;
+
+	private DateTime from = DateTime.Today.AddDays(-6);
+	private DateTime to = DateTime.Today;
+	private string categoryText = string.Empty;
+	private string severityText = string.Empty;
+	private string text = string.Empty;
+	private bool failuresOnly;
+	private AuditFilter applied = new(DateTime.Today.AddDays(-6), DateTime.Today);
+
+	private List<AuditRecord> rows = new();
+	private int total;
+	private int page;
+	private long? expanded;
+	private SecuritySummary summary = new(0, 0, 0, 0, 0);
+	private AuditChainResult? verification;
+
+	private string ExportUrl =>
+		$"/audit-log/export?from={applied.From:yyyy-MM-dd}&to={applied.To:yyyy-MM-dd}"
+		+ (applied.Category is { } c ? $"&category={c}" : string.Empty)
+		+ (applied.Severity is { } s ? $"&severity={s}" : string.Empty)
+		+ (string.IsNullOrWhiteSpace(applied.Text) ? string.Empty : $"&text={Uri.EscapeDataString(applied.Text)}")
+		+ (applied.FailuresOnly ? "&failures=true" : string.Empty);
+
+	protected override async Task OnInitializedAsync()
+	{
+		var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		int.TryParse(state.User.FindFirstValue(ClaimTypes.NameIdentifier), out userId);
+
+		await using var db = await DbFactory.CreateDbContextAsync();
+		canView = await AuditQueryService.CanViewAsync(db, userId);
+		if (canView)
+		{
+			summary = await AuditQueryService.GetSummaryAsync(db, TimeSpan.FromHours(24));
+			await LoadAsync(db);
+		}
+
+		isLoading = false;
+	}
+
+	private async Task LoadAsync(WellnessCenterContext db)
+	{
+		var result = await AuditQueryService.GetPageAsync(db, userId, applied, page, PageSize);
+		rows = result?.Rows ?? new List<AuditRecord>();
+		total = result?.Total ?? 0;
+		expanded = null;
+	}
+
+	private async Task SearchAsync()
+	{
+		if (to < from)
+		{
+			(from, to) = (to, from);
+		}
+
+		applied = new AuditFilter(
+			from, to,
+			Enum.TryParse<AuditCategory>(categoryText, out var category) ? category : null,
+			Enum.TryParse<AuditSeverity>(severityText, out var severity) ? severity : null,
+			text, failuresOnly);
+		page = 0;
+		await using var db = await DbFactory.CreateDbContextAsync();
+		await LoadAsync(db);
+	}
+
+	private async Task GoToAsync(int newPage)
+	{
+		page = Math.Max(0, newPage);
+		await using var db = await DbFactory.CreateDbContextAsync();
+		await LoadAsync(db);
+	}
+
+	private async Task VerifyAsync()
+	{
+		verifying = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			if (await AuditQueryService.CanViewAsync(db, userId))
+			{
+				verification = await AuditService.VerifyAsync(db);
+			}
+		}
+		finally
+		{
+			verifying = false;
+		}
+	}
+
+	private static string SeverityClass(AuditSeverity severity) => severity switch
+	{
+		AuditSeverity.Critical => "text-bg-danger",
+		AuditSeverity.Warning => "text-bg-warning",
+		_ => "text-bg-secondary"
+	};
+
+	private static string RowClass(AuditRecord row) => row.Severity == AuditSeverity.Critical ? "table-danger" : string.Empty;
+}

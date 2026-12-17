@@ -1,0 +1,192 @@
+@page "/policy-manager/new"
+@page "/policy-manager/{DocumentId:int}"
+@attribute [Authorize(Policy = Permissions.ManagePolicies)]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NavigationManager Navigation
+
+<PageTitle>@(DocumentId is null ? "New document" : "Edit document")</PageTitle>
+
+<p><a href="policy-manager">&larr; Policy Manager</a></p>
+
+<h1>@(DocumentId is null ? "New waiver or policy" : "Edit draft")</h1>
+
+@if (isLoading)
+{
+	<p>Loading...</p>
+}
+else if (!isManager)
+{
+	<p class="text-danger">Only managers can maintain waivers and policies.</p>
+}
+else if (notEditable)
+{
+	<p>This document is not a draft, so it can't be edited. To change it, create a new version from the Policy Manager.</p>
+}
+else
+{
+	@if (!string.IsNullOrEmpty(message))
+	{
+		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")">@message</div>
+	}
+
+	<div class="row g-3 mb-3">
+		<div class="col-md-6">
+			<label class="form-label" for="name">Document name</label>
+			<input id="name" class="form-control" maxlength="100" @bind="form.DocumentType" @bind:event="oninput" disabled="@(DocumentId is not null && locksName)" />
+			<div class="form-text">Versions of the same document share a name.</div>
+		</div>
+		<div class="col-md-3">
+			<label class="form-label" for="version">Version</label>
+			<input id="version" class="form-control" maxlength="30" @bind="form.Version" @bind:event="oninput" />
+		</div>
+		<div class="col-md-3">
+			<label class="form-label" for="kind">Type</label>
+			<select id="kind" class="form-select" @bind="form.Kind">
+				<option value="@PolicyKind.Waiver">Waiver (signed with a name)</option>
+				<option value="@PolicyKind.Policy">Policy (acknowledged)</option>
+			</select>
+		</div>
+	</div>
+
+	<div class="row g-3 mb-3">
+		<div class="col-md-4">
+			<label class="form-label" for="audience">Applies to</label>
+			<select id="audience" class="form-select" @bind="form.Audience">
+				<option value="@PolicyAudience.Adults">Adults (they sign for themselves)</option>
+				<option value="@PolicyAudience.Dependents">Dependents (a guardian signs)</option>
+				<option value="@PolicyAudience.Everyone">Everyone</option>
+			</select>
+		</div>
+		<div class="col-md-4">
+			<label class="form-label" for="months">Signature valid for (months)</label>
+			<input id="months" class="form-control" type="number" min="1" max="120" @bind="form.ValidMonths" />
+			<div class="form-text">Leave blank if it never expires.</div>
+		</div>
+		<div class="col-md-4 pt-md-4">
+			<div class="form-check">
+				<input id="required" class="form-check-input" type="checkbox" @bind="form.RequiredForParticipation" />
+				<label class="form-check-label" for="required">Required to register for classes and book appointments</label>
+			</div>
+			<div class="form-check">
+				<input id="reaccept" class="form-check-input" type="checkbox" @bind="form.RequiresReacceptance" />
+				<label class="form-check-label" for="reaccept">Everyone must sign this version again</label>
+			</div>
+		</div>
+	</div>
+
+	<div class="mb-3">
+		<label class="form-label" for="summary">Short summary</label>
+		<input id="summary" class="form-control" maxlength="300" @bind="form.Summary" @bind:event="oninput" />
+	</div>
+
+	<div class="mb-3">
+		<label class="form-label" for="body">Document text</label>
+		<textarea id="body" class="form-control" rows="16" maxlength="20000" @bind="form.Body" @bind:event="oninput"></textarea>
+	</div>
+
+	<div class="mb-3">
+		<label class="form-label" for="changes">What changed in this version (shown to people who sign again)</label>
+		<input id="changes" class="form-control" maxlength="500" @bind="form.ChangeSummary" @bind:event="oninput" />
+	</div>
+
+	<button class="btn btn-primary" disabled="@isBusy" @onclick="SaveAsync">Save draft</button>
+	<a class="btn btn-outline-secondary" href="policy-manager">Back</a>
+	<span class="text-muted ms-2">Publish it from the Policy Manager when it is ready.</span>
+}
+
+@code {
+	[Parameter]
+	public int? DocumentId { get; set; }
+
+	private sealed class Form
+	{
+		public string DocumentType { get; set; } = string.Empty;
+		public string Version { get; set; } = "1.0";
+		public PolicyKind Kind { get; set; } = PolicyKind.Waiver;
+		public PolicyAudience Audience { get; set; } = PolicyAudience.Adults;
+		public string? Summary { get; set; }
+		public string Body { get; set; } = string.Empty;
+		public bool RequiredForParticipation { get; set; }
+		public int? ValidMonths { get; set; } = 12;
+		public bool RequiresReacceptance { get; set; } = true;
+		public string? ChangeSummary { get; set; }
+	}
+
+	private Form form = new();
+	private int userId;
+	private bool isManager;
+	private bool isLoading = true;
+	private bool isBusy;
+	private bool notEditable;
+	private bool locksName;
+	private string? message;
+	private bool messageIsError;
+
+	protected override async Task OnParametersSetAsync()
+	{
+		var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		int.TryParse(state.User.FindFirstValue(ClaimTypes.NameIdentifier), out userId);
+
+		await using var db = await DbFactory.CreateDbContextAsync();
+		isManager = await PolicyService.CanManageAsync(db, userId);
+		if (isManager && DocumentId is int id)
+		{
+			var document = await PolicyService.GetDocumentAsync(db, id);
+			if (document is null || document.Status != PolicyDocumentStatus.Draft)
+			{
+				notEditable = true;
+			}
+			else
+			{
+				// Versions belong to a named document, so a draft of an existing document keeps its name.
+				locksName = await db.PolicyDocuments.AnyAsync(d => d.DocumentType == document.DocumentType && d.DocumentId != document.DocumentId);
+				form = new Form
+				{
+					DocumentType = document.DocumentType,
+					Version = document.Version,
+					Kind = document.Kind,
+					Audience = document.Audience,
+					Summary = document.Summary,
+					Body = document.Body,
+					RequiredForParticipation = document.RequiredForParticipation,
+					ValidMonths = document.ValidMonths,
+					RequiresReacceptance = document.RequiresReacceptance,
+					ChangeSummary = document.ChangeSummary
+				};
+			}
+		}
+
+		isLoading = false;
+	}
+
+	private async Task SaveAsync()
+	{
+		isBusy = true;
+		try
+		{
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var result = await PolicyService.SaveDraftAsync(db, userId, new PolicyInput(
+				DocumentId, form.DocumentType, form.Version, form.Kind, form.Audience, form.Summary, form.Body,
+				form.RequiredForParticipation, form.ValidMonths, form.RequiresReacceptance, form.ChangeSummary));
+
+			message = result.Message;
+			messageIsError = !result.Succeeded;
+			if (result.Succeeded && DocumentId is null && result.DocumentId is int id)
+			{
+				Navigation.NavigateTo($"policy-manager/{id}");
+			}
+		}
+		finally
+		{
+			isBusy = false;
+		}
+	}
+}

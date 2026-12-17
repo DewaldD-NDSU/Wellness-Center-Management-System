@@ -1,5 +1,5 @@
 @page "/delivery-log"
-@attribute [Authorize(Roles = "Staff")]
+@attribute [Authorize(Policy = Permissions.SendAnnouncements)]
 
 @using System.Security.Claims
 @using Microsoft.EntityFrameworkCore

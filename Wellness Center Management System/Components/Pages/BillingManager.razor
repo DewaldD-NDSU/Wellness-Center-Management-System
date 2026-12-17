@@ -1,5 +1,5 @@
 @page "/billing-manager"
-@attribute [Authorize(Roles = "Staff")]
+@attribute [Authorize(Policy = Permissions.ManageBilling)]
 
 @using System.Security.Claims
 @using Microsoft.EntityFrameworkCore

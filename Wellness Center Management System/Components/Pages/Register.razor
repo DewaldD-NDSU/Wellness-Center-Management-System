@@ -153,14 +153,7 @@
 		}
 
 		// Saved separately from the member because the consent needs the generated UserId.
-		var consent = new PolicyConsent
-		{
-			MemberId = member.UserId,
-			DocumentType = "Terms of Service",
-			Version = TermsVersion
-		};
-		consent.RecordSignature($"web-signup-{Guid.NewGuid():N}");
-		db.PolicyConsents.Add(consent);
+		await PolicyService.RecordConsentAsync(db, "Terms of Service", TermsVersion, member.UserId, member.UserId, member.Name, useActiveVersion: false);
 		await db.SaveChangesAsync();
 
 		await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, AuthHelper.CreatePrincipal(member));

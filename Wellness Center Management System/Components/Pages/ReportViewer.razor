@@ -1,0 +1,80 @@
+@using Wellness_Center_Management_System.Services
+
+<div class="d-print-none mb-3">
+	<a class="btn btn-outline-primary" href="@ExportUrl" download data-enhance-nav="false">Export CSV</a>
+	<button type="button" class="btn btn-outline-secondary" onclick="window.print()">Print</button>
+</div>
+
+<div class="report">
+	<h2 class="h3">@Data.Title</h2>
+	<p class="text-muted mb-1">
+		@Data.RangeLabel &middot; generated @Data.GeneratedAt.ToString("MMM d, yyyy h:mm tt")
+	</p>
+	@foreach (var filter in Data.Filters)
+	{
+		<p class="text-muted mb-1">@filter</p>
+	}
+
+	<div class="row g-2 my-3">
+		@foreach (var item in Data.Summary)
+		{
+			<div class="col-6 col-md-4 col-xl-3">
+				<div class="border rounded p-2 h-100">
+					<div class="small text-muted">@item.Label</div>
+					<div class="fs-5 fw-semibold">@item.Value</div>
+				</div>
+			</div>
+		}
+	</div>
+
+	@foreach (var table in Data.Tables)
+	{
+		<h3 class="h5 mt-4">@table.Title <span class="text-muted fs-6">(@table.Rows.Count)</span></h3>
+		@if (!string.IsNullOrEmpty(table.Note))
+		{
+			<p class="small text-muted mb-1">@table.Note</p>
+		}
+
+		@if (table.Rows.Count == 0)
+		{
+			<p class="text-muted">Nothing to show for this range.</p>
+		}
+		else
+		{
+			<div class="table-responsive">
+				<table class="table table-sm table-striped align-middle">
+					<thead>
+						<tr>
+							@foreach (var column in table.Columns)
+							{
+								<th class="text-nowrap">@column</th>
+							}
+						</tr>
+					</thead>
+					<tbody>
+						@foreach (var row in table.Rows.Take(MaxRows))
+						{
+							<tr>
+								@foreach (var cell in row)
+								{
+									<td>@cell</td>
+								}
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			@if (table.Rows.Count > MaxRows)
+			{
+				<p class="small text-muted d-print-none">Showing the first @MaxRows of @table.Rows.Count rows. Export the CSV to get every row.</p>
+			}
+		}
+	}
+</div>
+
+@code {
+	private const int MaxRows = 500;
+
+	[Parameter, EditorRequired] public ReportData Data { get; set; } = default!;
+	[Parameter, EditorRequired] public string ExportUrl { get; set; } = string.Empty;
+}

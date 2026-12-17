@@ -1,0 +1,61 @@
+<div class="card mb-3 d-print-none">
+	<div class="card-body">
+		<div class="row g-2 align-items-end">
+			<div class="col-auto">
+				<label class="form-label" for="reportFrom">From</label>
+				<input id="reportFrom" type="date" class="form-control" value="@From.ToString("yyyy-MM-dd")" @onchange="FromEditedAsync" />
+			</div>
+			<div class="col-auto">
+				<label class="form-label" for="reportTo">To</label>
+				<input id="reportTo" type="date" class="form-control" value="@To.ToString("yyyy-MM-dd")" @onchange="ToEditedAsync" />
+			</div>
+			@ChildContent
+			<div class="col-auto">
+				<button class="btn btn-primary" disabled="@Busy" @onclick="OnGenerate">@(Busy ? "Generating..." : "Generate")</button>
+			</div>
+		</div>
+		<div class="small mt-2">
+			Quick ranges:
+			<button type="button" class="btn btn-link btn-sm p-0 me-2" @onclick="() => PresetAsync(Today.AddDays(-29), Today)">Last 30 days</button>
+			<button type="button" class="btn btn-link btn-sm p-0 me-2" @onclick="() => PresetAsync(Today.AddDays(-89), Today)">Last 90 days</button>
+			<button type="button" class="btn btn-link btn-sm p-0 me-2" @onclick="() => PresetAsync(new DateTime(Today.Year, Today.Month, 1), Today)">This month</button>
+			<button type="button" class="btn btn-link btn-sm p-0 me-2" @onclick="() => PresetAsync(new DateTime(Today.Year, Today.Month, 1).AddMonths(-1), new DateTime(Today.Year, Today.Month, 1).AddDays(-1))">Last month</button>
+			<button type="button" class="btn btn-link btn-sm p-0" @onclick="() => PresetAsync(new DateTime(Today.Year, 1, 1), Today)">Year to date</button>
+		</div>
+	</div>
+</div>
+
+@code {
+	private static DateTime Today => DateTime.Today;
+
+	[Parameter] public DateTime From { get; set; }
+	[Parameter] public EventCallback<DateTime> FromChanged { get; set; }
+	[Parameter] public DateTime To { get; set; }
+	[Parameter] public EventCallback<DateTime> ToChanged { get; set; }
+	[Parameter] public EventCallback OnGenerate { get; set; }
+	[Parameter] public bool Busy { get; set; }
+	[Parameter] public RenderFragment? ChildContent { get; set; }
+
+	private async Task FromEditedAsync(ChangeEventArgs e)
+	{
+		if (DateTime.TryParse(e.Value?.ToString(), out var value))
+		{
+			await FromChanged.InvokeAsync(value.Date);
+		}
+	}
+
+	private async Task ToEditedAsync(ChangeEventArgs e)
+	{
+		if (DateTime.TryParse(e.Value?.ToString(), out var value))
+		{
+			await ToChanged.InvokeAsync(value.Date);
+		}
+	}
+
+	private async Task PresetAsync(DateTime from, DateTime to)
+	{
+		await FromChanged.InvokeAsync(from);
+		await ToChanged.InvokeAsync(to);
+		await OnGenerate.InvokeAsync();
+	}
+}
