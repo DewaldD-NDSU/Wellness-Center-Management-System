@@ -38,7 +38,13 @@ namespace Wellness_Center_Management_System.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)");
 
+                    b.Property<bool>("IsUnregistered")
+                        .HasColumnType("bit");
+
                     b.Property<int>("ParticipantId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("RecordedByStaffId")
                         .HasColumnType("int");
 
                     b.Property<int>("SessionId")
@@ -48,6 +54,10 @@ namespace Wellness_Center_Management_System.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("LogId");
+
+                    b.HasIndex("ParticipantId", "CheckInTimestamp");
+
+                    b.HasIndex("SessionId", "ParticipantId");
 
                     b.ToTable("AttendanceLogs");
                 });

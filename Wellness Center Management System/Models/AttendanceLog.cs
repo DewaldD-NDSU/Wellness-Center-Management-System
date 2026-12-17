@@ -24,6 +24,12 @@ namespace Wellness_Center_Management_System.Models
         [Required]
         public AttendanceStatus Status { get; set; }
 
+        // True when the participant had no confirmed reservation for the session (a walk-in); set when the log is first recorded.
+        public bool IsUnregistered { get; set; }
+
+        // The staff member (organizer or administrator) who recorded this entry. Null for older records.
+        public int? RecordedByStaffId { get; set; }
+
         // In-memory only (a private field, not persisted by EF).
         Dictionary<DateTime, List<AttendanceLog>> attendanceHistory = new Dictionary<DateTime, List<AttendanceLog>>();
 

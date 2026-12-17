@@ -614,22 +614,6 @@ namespace Wellness_Center_Management_System.Data
                 },
                 new AttendanceLog
                 {
-                    ParticipantId = membersByEmail["blake.smith@example.com"].UserId,
-                    SessionId = 1,
-                    CheckInTimestamp = now.AddDays(-7).AddMinutes(5),
-                    EntryMethod = "Front Desk",
-                    Status = AttendanceStatus.Late
-                },
-                new AttendanceLog
-                {
-                    ParticipantId = membersByEmail["cameron.lee@example.com"].UserId,
-                    SessionId = 2,
-                    CheckInTimestamp = now.AddDays(-6),
-                    EntryMethod = "Access Card",
-                    Status = AttendanceStatus.Present
-                },
-                new AttendanceLog
-                {
                     ParticipantId = membersByEmail["dakota.miller@example.com"].UserId,
                     SessionId = 2,
                     CheckInTimestamp = now.AddDays(-6).AddMinutes(10),
@@ -643,14 +627,6 @@ namespace Wellness_Center_Management_System.Data
                     CheckInTimestamp = now.AddDays(-5),
                     EntryMethod = "Access Card",
                     Status = AttendanceStatus.Present
-                },
-                new AttendanceLog
-                {
-                    ParticipantId = membersByEmail["finley.wilson@example.com"].UserId,
-                    SessionId = 3,
-                    CheckInTimestamp = now.AddDays(-5).AddMinutes(3),
-                    EntryMethod = "Access Card",
-                    Status = AttendanceStatus.Late
                 },
                 new AttendanceLog
                 {
@@ -851,6 +827,196 @@ namespace Wellness_Center_Management_System.Data
             EnsureYouthPrograms(context);
             EnsureYouthConsentsAndRegistrations(context);
             EnsureTrainers(context);
+            EnsureAttendanceHistory(context);
+        }
+
+        // Development data for the attendance pages: recent past sessions (some entries left unrecorded, a few walk-ins)
+        // plus sessions running right now, led by Noah Patel and Jamie Rivera, so an instructor can record and edit attendance.
+        // Only the seeded accounts and the Blecker household are filled in, and each person/session pair is added at most once.
+        private static void EnsureAttendanceHistory(WellnessCenterContext context)
+        {
+            var now = DateTime.Now;
+            var today = DateTime.Today;
+            var thisHour = new DateTime(now.Year, now.Month, now.Day, now.Hour, 0, 0);
+
+            var seededEmails = new[]
+            {
+                "avery.johnson@example.com", "blake.smith@example.com", "cameron.lee@example.com", "dakota.miller@example.com",
+                "emerson.davis@example.com", "finley.wilson@example.com", "gray.thompson@example.com", "harper.moore@example.com",
+                "indigo.martin@example.com", "jules.anderson@example.com", "kai.thomas@example.com", "logan.jackson@example.com",
+                "morgan.white@example.com"
+            };
+
+            var participants = context.Members
+                .Where(m => m.MembershipStatus == MemberMembershipStatus.Active
+                    && (seededEmails.Contains(m.Email) || m.Name.StartsWith("Blecket") || m.Name.Contains("Blecker")))
+                .ToList()
+                .Where(m => AgeHelper.HasDateOfBirth(m.DateOfBirth))
+                .ToList();
+            if (participants.Count == 0)
+            {
+                return;
+            }
+
+            // The recorded-by marker is only written by this seeding or by staff recording attendance in the app.
+            if (!context.AttendanceLogs.Any(l => l.RecordedByStaffId != null))
+            {
+                var instructors = context.Staff
+                    .Where(s => s.Email == "noah.patel@example.com" || s.Email == "jamie.rivera@example.com")
+                    .ToDictionary(s => s.Email, s => s.UserId);
+                var serviceIds = context.ServiceCatalogs.ToDictionary(s => s.ServiceName, s => s.ServiceId);
+
+                if (instructors.Count == 2)
+                {
+                    var noah = instructors["noah.patel@example.com"];
+                    var jamie = instructors["jamie.rivera@example.com"];
+
+                    var specs = new (DateTime Start, string Program, int Instructor, string Room, int Capacity)[]
+                    {
+                        (today.AddDays(-14).AddHours(10), "Yoga", noah, "Studio A", 15),
+                        (today.AddDays(-12).AddHours(18), "Spin Class", jamie, "Training Floor", 20),
+                        (today.AddDays(-10).AddHours(16), "Teen Fitness Basics", noah, "Training Floor", 10),
+                        (today.AddDays(-9).AddHours(9), "Pilates", noah, "Studio B", 12),
+                        (today.AddDays(-7).AddHours(17), "Kids Swim Lessons", jamie, "Pool", 8),
+                        (today.AddDays(-6).AddHours(18), "Strength Training", jamie, "Training Floor", 20),
+                        (today.AddDays(-5).AddHours(16), "Teen Fitness Basics", noah, "Training Floor", 10),
+                        (today.AddDays(-4).AddHours(10), "Water Aerobics", noah, "Pool", 10),
+                        (today.AddDays(-3).AddHours(17), "Junior Yoga", noah, "Studio B", 12),
+                        (today.AddDays(-2).AddHours(18), "Yoga", noah, "Studio A", 15),
+                        (today.AddDays(-1).AddHours(16), "Youth Basketball Skills", jamie, "Gym", 16),
+                        (today.AddDays(-1).AddHours(19), "Spin Class", jamie, "Training Floor", 20),
+                        // Running now, so they can be recorded straight away.
+                        (thisHour, "Yoga", noah, "Studio A", 15),
+                        (thisHour, "Strength Training", jamie, "Training Floor", 20),
+                        (thisHour, "Teen Fitness Basics", noah, "Gym", 10),
+                        (thisHour, "Youth Basketball Skills", jamie, "Gym", 16)
+                    };
+
+                    foreach (var spec in specs)
+                    {
+                        if (!serviceIds.TryGetValue(spec.Program, out var serviceId))
+                        {
+                            continue;
+                        }
+
+                        context.ProgramSessions.Add(new ProgramSession
+                        {
+                            ServiceId = serviceId,
+                            InstructorId = spec.Instructor,
+                            RoomLocation = spec.Room,
+                            StartTime = spec.Start,
+                            EndTime = spec.Start.AddHours(1),
+                            MaxCapacity = spec.Capacity,
+                            ReservedCount = 0
+                        });
+                    }
+
+                    context.SaveChanges();
+                }
+            }
+
+            var sessions = context.ProgramSessions
+                .Where(s => s.StartTime >= today.AddDays(-21) && s.StartTime <= now)
+                .ToList();
+            var services = context.ServiceCatalogs.ToDictionary(s => s.ServiceId);
+            var participantIds = participants.Select(p => p.UserId).ToList();
+            var sessionIds = sessions.Select(s => s.SessionId).ToList();
+
+            var taken = context.Reservations
+                .Where(r => participantIds.Contains(r.MemberId) && sessionIds.Contains(r.ProgramSessionId))
+                .Select(r => new { r.MemberId, r.ProgramSessionId })
+                .AsEnumerable()
+                .Select(r => (r.MemberId, r.ProgramSessionId))
+                .Concat(context.AttendanceLogs
+                    .Where(l => participantIds.Contains(l.ParticipantId) && sessionIds.Contains(l.SessionId))
+                    .Select(l => new { l.ParticipantId, l.SessionId })
+                    .AsEnumerable()
+                    .Select(l => (l.ParticipantId, l.SessionId)))
+                .ToHashSet();
+
+            var pattern = new[]
+            {
+                AttendanceStatus.Present, AttendanceStatus.Present, AttendanceStatus.Late, AttendanceStatus.Present,
+                AttendanceStatus.Absent, AttendanceStatus.Present, AttendanceStatus.NoShow, AttendanceStatus.Present
+            };
+
+            foreach (var session in sessions)
+            {
+                if (!services.TryGetValue(session.ServiceId, out var service))
+                {
+                    continue;
+                }
+
+                var ended = session.EndTime <= now;
+                var recordableUntil = session.EndTime + AttendanceService.RecordingGrace;
+
+                foreach (var member in participants)
+                {
+                    var age = AgeHelper.CalculateAge(member.DateOfBirth);
+                    if (age < service.AgeMin || age > service.AgeMax || taken.Contains((member.UserId, session.SessionId)))
+                    {
+                        continue;
+                    }
+
+                    var slot = member.UserId + session.SessionId;
+                    var status = pattern[(member.UserId * 3 + session.SessionId) % pattern.Length];
+                    var checkedIn = session.StartTime.ToUniversalTime().AddMinutes(status == AttendanceStatus.Late ? 12 : -4);
+
+                    // Roughly one in eight people attends without having registered (a walk-in) once a session is over.
+                    if (slot % 8 == 0)
+                    {
+                        if (ended)
+                        {
+                            context.AttendanceLogs.Add(new AttendanceLog
+                            {
+                                ParticipantId = member.UserId,
+                                SessionId = session.SessionId,
+                                CheckInTimestamp = checkedIn,
+                                EntryMethod = AttendanceService.WalkInEntryMethod,
+                                Status = status is AttendanceStatus.Absent or AttendanceStatus.NoShow ? AttendanceStatus.Present : status,
+                                IsUnregistered = true,
+                                RecordedByStaffId = session.InstructorId
+                            });
+                        }
+
+                        continue;
+                    }
+
+                    // Sessions running now register everyone eligible, so there is a full roster to work with.
+                    if ((ended && slot % 4 == 0) || !session.CheckCapacity())
+                    {
+                        continue;
+                    }
+
+                    context.Reservations.Add(new Reservation
+                    {
+                        MemberId = member.UserId,
+                        ProgramSessionId = session.SessionId,
+                        ReservationDate = session.StartTime.ToUniversalTime().AddDays(-3),
+                        Status = recordableUntil >= now ? ReservationStatus.Confirmed : ReservationStatus.Expired
+                    });
+                    session.ReservedCount++;
+
+                    // Sessions still running, and now and then a finished one, are left for the instructor to record.
+                    if (!ended || (slot % 7 == 0 && recordableUntil >= now))
+                    {
+                        continue;
+                    }
+
+                    context.AttendanceLogs.Add(new AttendanceLog
+                    {
+                        ParticipantId = member.UserId,
+                        SessionId = session.SessionId,
+                        CheckInTimestamp = checkedIn,
+                        EntryMethod = AttendanceService.RosterEntryMethod,
+                        Status = status,
+                        IsUnregistered = false,
+                        RecordedByStaffId = session.InstructorId
+                    });
+                }
+            }
+
+            context.SaveChanges();
         }
 
         // Gives the trainers profile details, a second trainer to choose from, upcoming availability and one sample booking.

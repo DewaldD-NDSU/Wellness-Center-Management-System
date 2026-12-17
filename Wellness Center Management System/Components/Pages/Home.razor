@@ -2,6 +2,7 @@
 @using Microsoft.EntityFrameworkCore
 @using Wellness_Center_Management_System.Data
 @using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
 @inject IDbContextFactory<WellnessCenterContext> DbFactory
 
 <PageTitle>Dashboard</PageTitle>
@@ -37,6 +38,12 @@
             <p>Active Trainers</p>
             <h2>@activeTrainers.ToString("N0")</h2>
             <span>Available trainers</span>
+        </div>
+
+        <div class="dashboard-card">
+            <p>Class Utilization</p>
+            <h2>@utilization.UtilizationPercent.ToString("0.#")%</h2>
+            <span>@utilization.Attended.ToString("N0") attended in the last 30 days</span>
         </div>
 
     </div>
@@ -110,6 +117,7 @@
     private int todaysClasses;
     private int activeReservations;
     private int activeTrainers;
+    private UtilizationMetrics utilization;
     private List<UpcomingClass> upcomingClasses = new();
 
     protected override async Task OnInitializedAsync()
@@ -122,10 +130,13 @@
 
         totalMembers = await db.Members.CountAsync();
         todaysClasses = await db.ProgramSessions.CountAsync(s => s.StartTime >= today && s.StartTime < tomorrow);
-        activeReservations = await db.Reservations.CountAsync(r => r.Status == ReservationStatus.Confirmed);
+        // Confirmed reservations are kept for a while after a session ends (for attendance), so only upcoming/in-progress sessions count.
+        activeReservations = await db.Reservations.CountAsync(r => r.Status == ReservationStatus.Confirmed
+            && db.ProgramSessions.Any(s => s.SessionId == r.ProgramSessionId && s.EndTime >= now));
         // Staff.Role is free text, so trainers are found by matching keywords.
         activeTrainers = await db.Staff.CountAsync(s => s.Status == StaffStatus.Active
             && (s.Role.Contains("Trainer") || s.Role.Contains("Instructor")));
+        utilization = await AttendanceService.GetUtilizationAsync(db, now.AddDays(-30), now);
 
         var sessions = await db.ProgramSessions
             .Where(s => s.StartTime >= now)

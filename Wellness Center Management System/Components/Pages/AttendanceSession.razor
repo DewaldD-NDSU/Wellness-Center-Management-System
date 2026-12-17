@@ -1,0 +1,368 @@
+@page "/attendance/{SessionId:int}"
+@attribute [Authorize(Roles = "Staff")]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Record Attendance</PageTitle>
+
+<p><a href="attendance">&larr; All sessions</a></p>
+
+@if (isLoading)
+{
+	<p>Loading roster...</p>
+}
+else if (session is null || service is null)
+{
+	<h1>Session not found</h1>
+}
+else if (!canOrganize)
+{
+	<h1>Access denied</h1>
+	<p>Only the organizer of this session (or an administrator) can record or view its attendance.</p>
+}
+else
+{
+	<h1>
+		@service.ServiceName
+		@if (isYouth)
+		{
+			<span class="badge bg-info text-dark fs-6 align-middle">Youth program</span>
+		}
+	</h1>
+	<p>
+		@session.StartTime.ToString("dddd, MMMM d, yyyy"), @session.StartTime.ToString("h:mm tt") &ndash; @session.EndTime.ToString("h:mm tt")
+		&middot; @session.RoomLocation
+		&middot; Organizer: @instructorName
+	</p>
+
+	@if (!string.IsNullOrEmpty(message))
+	{
+		<div class="alert @(messageIsError ? "alert-danger" : "alert-success")" role="status">@message</div>
+	}
+
+	@if (!windowOpen)
+	{
+		<div class="alert alert-secondary">
+			@(DateTime.Now < session.StartTime
+				? $"Attendance opens at {(session.StartTime - AttendanceService.CheckInLeadTime):h:mm tt} on {(session.StartTime - AttendanceService.CheckInLeadTime):MMM d}."
+				: "The recording window for this session has closed. Records are shown below for reference.")
+		</div>
+	}
+
+	<p>
+		<strong>Registered:</strong> @registeredCount of @session.MaxCapacity spots
+		&middot; <strong>Present/late:</strong> @attendedCount
+		&middot; <strong>Utilization:</strong> @(session.MaxCapacity == 0 ? 0 : Math.Round(100.0 * attendedCount / session.MaxCapacity, 1))%
+	</p>
+
+	@if (isYouth)
+	{
+		<div class="alert @(supervision.RequiredStaff > 1 ? "alert-warning" : "alert-info")">
+			<strong>Supervision:</strong> this program needs one staff member for every @supervision.YouthPerStaff youth.
+			With @rows.Count youth on the roster, at least <strong>@supervision.RequiredStaff</strong> supervising staff
+			@(supervision.RequiredStaff == 1 ? "member is" : "members are") required.
+
+			@if (windowOpen)
+			{
+				<div class="form-check mt-2">
+					<input id="supervision" type="checkbox" class="form-check-input" @bind="supervisionConfirmed" />
+					<label for="supervision" class="form-check-label">
+						I confirm the required supervision (@supervision.RequiredStaff staff) is in place for this session.
+					</label>
+				</div>
+			}
+		</div>
+	}
+
+	@if (rows.Any(r => r.Entry.IsUnregistered))
+	{
+		<div class="alert alert-warning">
+			<strong>Unregistered participants:</strong> some people on this list do not have a confirmed registration for this session.
+		</div>
+	}
+
+	@if (rows.Count == 0)
+	{
+		<p>Nobody is registered for this session yet.</p>
+	}
+	else
+	{
+		<table class="table align-middle">
+			<thead>
+				<tr>
+					<th>Participant</th>
+					@if (isYouth)
+					{
+						<th>Guardian</th>
+					}
+					<th>Registration</th>
+					<th style="width: 190px;">Attendance</th>
+					<th>Checked in</th>
+				</tr>
+			</thead>
+			<tbody>
+				@foreach (var row in rows)
+				{
+					<tr>
+						<td>
+							@row.Entry.Name
+							@if (isYouth && !row.Entry.HasYouthConsent)
+							{
+								<div class="text-danger small">No guardian consent on file</div>
+							}
+						</td>
+						@if (isYouth)
+						{
+							<td>
+								@(row.Entry.GuardianName ?? "—")
+								@if (!string.IsNullOrWhiteSpace(row.Entry.GuardianPhone))
+								{
+									<div class="text-muted small">@row.Entry.GuardianPhone</div>
+								}
+							</td>
+						}
+						<td>
+							@if (row.Entry.IsUnregistered)
+							{
+								<span class="badge bg-warning text-dark">Unregistered</span>
+							}
+							else
+							{
+								<span class="badge bg-success">Registered</span>
+							}
+						</td>
+						<td>
+							<select class="form-select form-select-sm" disabled="@(!windowOpen)"
+									value="@(row.Status?.ToString() ?? "")"
+									@onchange="e => SetStatus(row, e.Value?.ToString())">
+								<option value="">Not recorded</option>
+								<option value="@nameof(AttendanceStatus.Present)">Present</option>
+								<option value="@nameof(AttendanceStatus.Late)">Late</option>
+								<option value="@nameof(AttendanceStatus.Absent)">Absent</option>
+								<option value="@nameof(AttendanceStatus.NoShow)">No-show</option>
+							</select>
+						</td>
+						<td>@(row.Entry.CheckInUtc is DateTime checkIn ? checkIn.ToLocalTime().ToString("MMM d, h:mm tt") : "—")</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+
+		@if (windowOpen)
+		{
+			<div class="d-flex gap-2 mb-4">
+				<button type="button" class="btn btn-primary" disabled="@isSaving" @onclick="SaveAsync">
+					@(isSaving ? "Saving..." : "Save attendance")
+				</button>
+				<button type="button" class="btn btn-outline-secondary" @onclick="MarkRemainingPresent">Mark everyone not yet recorded as present</button>
+			</div>
+		}
+	}
+
+	@if (windowOpen)
+	{
+		<div class="profile-card">
+			<h3>Add an unregistered participant</h3>
+			<p class="text-muted">
+				@(isYouth
+					? "Find a child who showed up without being registered. They'll be flagged as unregistered."
+					: "Find a member who showed up without being registered. They'll be flagged as unregistered.")
+			</p>
+
+			<div class="d-flex gap-2 mb-2" style="max-width: 480px;">
+				<input class="form-control" placeholder="Search by name or email" @bind="searchTerm" @bind:event="oninput"
+					   @onkeydown="OnSearchKey" />
+				<button type="button" class="btn btn-outline-primary" @onclick="SearchAsync">Search</button>
+			</div>
+
+			@if (searched && candidates.Count == 0)
+			{
+				<p class="text-muted">No matching active members found who aren't already on this list.</p>
+			}
+
+			@foreach (var candidate in candidates)
+			{
+				<div class="d-flex align-items-center gap-3 mb-1">
+					<span>@candidate.Name</span>
+					<button type="button" class="btn btn-sm btn-outline-success" @onclick="() => AddCandidate(candidate)">Add to list</button>
+				</div>
+			}
+		</div>
+	}
+}
+
+@code {
+	[Parameter]
+	public int SessionId { get; set; }
+
+	private sealed class Row
+	{
+		public required RosterEntry Entry { get; init; }
+		public AttendanceStatus? Status { get; set; }
+	}
+
+	private ProgramSession? session;
+	private ServiceCatalog? service;
+	private string instructorName = "Unassigned";
+	private List<Row> rows = new();
+	private List<RosterEntry> candidates = new();
+
+	private bool isLoading = true;
+	private bool canOrganize;
+	private bool isYouth;
+	private bool windowOpen;
+	private bool isSaving;
+	private bool searched;
+	private bool supervisionConfirmed;
+	private int userId;
+	private int registeredCount;
+	private int attendedCount;
+	private SupervisionRule supervision;
+	private string searchTerm = string.Empty;
+	private string? message;
+	private bool messageIsError;
+
+	protected override async Task OnParametersSetAsync()
+	{
+		isLoading = true;
+		try
+		{
+			var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+			int.TryParse(authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out userId);
+
+			await using var db = await DbFactory.CreateDbContextAsync();
+			session = await db.ProgramSessions.AsNoTracking().FirstOrDefaultAsync(s => s.SessionId == SessionId);
+			if (session is null)
+			{
+				return;
+			}
+
+			service = await db.ServiceCatalogs.AsNoTracking().FirstOrDefaultAsync(c => c.ServiceId == session.ServiceId);
+			canOrganize = await AttendanceService.CanOrganizeAsync(db, userId, SessionId);
+			if (service is null || !canOrganize)
+			{
+				return;
+			}
+
+			isYouth = service.IsYouthProgram;
+			windowOpen = AttendanceService.IsWithinRecordingWindow(session, DateTime.Now);
+			instructorName = await db.Staff.AsNoTracking()
+				.Where(s => s.UserId == session.InstructorId)
+				.Select(s => s.Name)
+				.FirstOrDefaultAsync() ?? "Unassigned";
+
+			await LoadRosterAsync(db);
+		}
+		finally
+		{
+			isLoading = false;
+		}
+	}
+
+	private async Task LoadRosterAsync(WellnessCenterContext db)
+	{
+		var entries = await AttendanceService.GetRosterAsync(db, SessionId);
+		rows = entries.Select(e => new Row { Entry = e, Status = e.Status }).ToList();
+		await RefreshCountsAsync(db);
+	}
+
+	private async Task RefreshCountsAsync(WellnessCenterContext db)
+	{
+		registeredCount = await db.Reservations.CountAsync(r => r.ProgramSessionId == SessionId && r.Status == ReservationStatus.Confirmed);
+		attendedCount = await db.AttendanceLogs.CountAsync(l => l.SessionId == SessionId
+			&& (l.Status == AttendanceStatus.Present || l.Status == AttendanceStatus.Late));
+		supervision = AttendanceService.GetSupervisionRule(service!, session!, rows.Count);
+	}
+
+	private static void SetStatus(Row row, string? value) =>
+		row.Status = Enum.TryParse<AttendanceStatus>(value, out var status) ? status : null;
+
+	private void MarkRemainingPresent()
+	{
+		foreach (var row in rows.Where(r => r.Status is null))
+		{
+			row.Status = AttendanceStatus.Present;
+		}
+	}
+
+	private async Task OnSearchKey(KeyboardEventArgs args)
+	{
+		if (args.Key == "Enter")
+		{
+			await SearchAsync();
+		}
+	}
+
+	private async Task SearchAsync()
+	{
+		await using var db = await DbFactory.CreateDbContextAsync();
+		var found = await AttendanceService.SearchUnregisteredAsync(db, SessionId, searchTerm);
+		// People already added to the list this visit (but not yet saved) aren't offered again.
+		candidates = found.Where(c => rows.All(r => r.Entry.ParticipantId != c.ParticipantId)).ToList();
+		searched = true;
+	}
+
+	private void AddCandidate(RosterEntry candidate)
+	{
+		rows.Add(new Row { Entry = candidate, Status = AttendanceStatus.Present });
+		candidates.Remove(candidate);
+		supervision = AttendanceService.GetSupervisionRule(service!, session!, rows.Count);
+	}
+
+	private async Task SaveAsync()
+	{
+		if (isSaving)
+		{
+			return;
+		}
+
+		isSaving = true;
+		message = null;
+
+		try
+		{
+			var marks = rows
+				.Where(r => r.Status is not null)
+				.Select(r => new AttendanceMark(r.Entry.ParticipantId, r.Status!.Value))
+				.ToList();
+
+			await using var db = await DbFactory.CreateDbContextAsync();
+			var outcome = await AttendanceService.RecordAsync(db, userId, SessionId, marks, supervisionConfirmed);
+
+			messageIsError = outcome != AttendanceOutcome.Saved;
+			message = outcome switch
+			{
+				AttendanceOutcome.Saved => "Attendance saved.",
+				AttendanceOutcome.NothingToSave => "Nothing to save yet. Mark at least one participant.",
+				AttendanceOutcome.SupervisionNotConfirmed => "Confirm that the required supervision is in place before recording youth attendance.",
+				AttendanceOutcome.OutsideWindow => "Attendance can't be recorded for this session right now.",
+				AttendanceOutcome.NotAllowed => "Only the organizer of this session can record its attendance.",
+				AttendanceOutcome.InvalidParticipant => "One of the participants can't be added to this session (they must be an active member eligible for this program).",
+				_ => "That session could not be found."
+			};
+
+			if (outcome == AttendanceOutcome.Saved)
+			{
+				await LoadRosterAsync(db);
+				candidates.Clear();
+				searched = false;
+			}
+		}
+		catch (Exception)
+		{
+			messageIsError = true;
+			message = "There was a problem saving attendance. Please try again.";
+		}
+		finally
+		{
+			isSaving = false;
+		}
+	}
+}

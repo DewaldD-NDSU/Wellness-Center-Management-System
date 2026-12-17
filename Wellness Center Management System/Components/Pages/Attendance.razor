@@ -1,0 +1,188 @@
+@page "/attendance"
+@attribute [Authorize(Roles = "Staff")]
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Attendance</PageTitle>
+
+<h1>Class &amp; Program Attendance</h1>
+
+@if (isLoading)
+{
+	<p>Loading sessions...</p>
+}
+else
+{
+	<p>
+		@if (isAdmin)
+		{
+			<span>As an administrator you can record attendance for every session.</span>
+		}
+		else
+		{
+			<span>These are the classes and programs you organize. Only the organizer of a session can record its attendance.</span>
+		}
+	</p>
+
+	<div class="dashboard-cards mb-3">
+		<div class="dashboard-card">
+			<p>Attended (30 days)</p>
+			<h2>@utilization.Attended.ToString("N0")</h2>
+			<span>Present or late check-ins</span>
+		</div>
+		<div class="dashboard-card">
+			<p>Utilization</p>
+			<h2>@utilization.UtilizationPercent.ToString("0.#")%</h2>
+			<span>Of capacity, across @utilization.Sessions session(s) with attendance recorded</span>
+		</div>
+		<div class="dashboard-card">
+			<p>Attendance Rate</p>
+			<h2>@utilization.AttendanceRatePercent.ToString("0.#")%</h2>
+			<span>Of recorded participants showed up</span>
+		</div>
+	</div>
+
+	<div class="mb-3" style="max-width: 260px;">
+		<label for="audience" class="form-label">Show</label>
+		<select id="audience" class="form-select" @bind="audienceFilter">
+			<option value="all">All programs</option>
+			<option value="adult">Adult classes</option>
+			<option value="youth">Youth programs</option>
+		</select>
+	</div>
+
+	<h3>Ready to record</h3>
+	<p class="text-muted">Recording opens an hour before a session starts and stays open for a week after it ends.</p>
+	@if (Recordable.Count == 0)
+	{
+		<p>No sessions are open for attendance right now.</p>
+	}
+	else
+	{
+		@SessionTable(Recordable, "Take attendance")
+	}
+
+	<h3 class="mt-4">Upcoming</h3>
+	@if (Upcoming.Count == 0)
+	{
+		<p>No other upcoming sessions in the next week.</p>
+	}
+	else
+	{
+		@SessionTable(Upcoming, "View")
+	}
+
+	<h3 class="mt-4">Attendance history</h3>
+	<p class="text-muted">Sessions from the last 30 days.</p>
+	@if (History.Count == 0)
+	{
+		<p>No past sessions.</p>
+	}
+	else
+	{
+		@SessionTable(History, "View / edit")
+	}
+}
+
+@code {
+	private List<SessionAttendanceSummary> sessions = new();
+	private UtilizationMetrics utilization;
+	private bool isLoading = true;
+	private bool isAdmin;
+	private string audienceFilter = "all";
+
+	private IEnumerable<SessionAttendanceSummary> Filtered => sessions.Where(s => audienceFilter switch
+	{
+		"youth" => s.IsYouth,
+		"adult" => !s.IsYouth,
+		_ => true
+	});
+
+	// Sessions currently inside the recording window, soonest first.
+	private List<SessionAttendanceSummary> Recordable =>
+		Filtered.Where(s => s.CanRecord && s.Start <= DateTime.Now.AddDays(1)).OrderBy(s => s.Start).ToList();
+
+	private List<SessionAttendanceSummary> Upcoming =>
+		Filtered.Where(s => !s.CanRecord && s.Start > DateTime.Now).OrderBy(s => s.Start).ToList();
+
+	private List<SessionAttendanceSummary> History =>
+		Filtered.Where(s => s.End < DateTime.Now).OrderByDescending(s => s.Start).ToList();
+
+	private RenderFragment SessionTable(List<SessionAttendanceSummary> rows, string action) => @<table class="table">
+		<thead>
+			<tr>
+				<th>Program</th>
+				<th>When</th>
+				<th>Room</th>
+				@if (isAdmin)
+				{
+					<th>Organizer</th>
+				}
+				<th>Registered</th>
+				<th>Present</th>
+				<th>Late</th>
+				<th>Absent</th>
+				<th>No-show</th>
+				<th>Unregistered</th>
+				<th></th>
+			</tr>
+		</thead>
+		<tbody>
+			@foreach (var row in rows)
+			{
+				<tr>
+					<td>
+						@row.ServiceName
+						@if (row.IsYouth)
+						{
+							<span class="badge bg-info text-dark ms-1">Youth</span>
+						}
+					</td>
+					<td>@row.Start.ToString("ddd, MMM d, h:mm tt")</td>
+					<td>@row.Room</td>
+					@if (isAdmin)
+					{
+						<td>@row.InstructorName</td>
+					}
+					<td>@row.Registered</td>
+					<td>@row.Present</td>
+					<td>@row.Late</td>
+					<td>@row.Absent</td>
+					<td>@row.NoShow</td>
+					<td>@row.Unregistered</td>
+					<td class="text-end"><a href="attendance/@row.SessionId" class="btn btn-sm btn-primary">@action</a></td>
+				</tr>
+			}
+		</tbody>
+	</table>;
+
+	protected override async Task OnInitializedAsync()
+	{
+		try
+		{
+			var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+			if (!int.TryParse(authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var userId))
+			{
+				return;
+			}
+
+			await using var db = await DbFactory.CreateDbContextAsync();
+			isAdmin = await TrainerBookingService.IsAdminAsync(db, userId);
+
+			var now = DateTime.Now;
+			sessions = await AttendanceService.GetOrganizerSessionsAsync(db, userId, isAdmin, now.AddDays(-30), now.AddDays(7));
+			utilization = await AttendanceService.GetUtilizationAsync(db, now.AddDays(-30), now);
+		}
+		finally
+		{
+			isLoading = false;
+		}
+	}
+}

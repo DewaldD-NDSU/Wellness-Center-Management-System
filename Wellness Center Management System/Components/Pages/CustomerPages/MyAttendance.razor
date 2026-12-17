@@ -1,0 +1,131 @@
+@page "/my-attendance"
+
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System.Data
+@using Wellness_Center_Management_System.Models
+@using Wellness_Center_Management_System.Services
+
+@inject IDbContextFactory<WellnessCenterContext> DbFactory
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>My Attendance</PageTitle>
+
+<h1>My Attendance</h1>
+<p>
+	Your check-ins and program participation as recorded by Wellness Center staff.
+	These records are official and can't be edited here. If something looks wrong, please ask the front desk.
+</p>
+
+@if (isLoading)
+{
+	<p>Loading your attendance...</p>
+}
+else if (!string.IsNullOrEmpty(errorMessage))
+{
+	<p class="text-danger">@errorMessage</p>
+}
+else if (records.Count == 0)
+{
+	<p>No attendance has been recorded yet.</p>
+}
+else
+{
+	<p>
+		<strong>Completed check-ins:</strong> @records.Count(r => IsCheckIn(r))
+		of @records.Count recorded
+	</p>
+
+	<table class="table">
+		<thead>
+			<tr>
+				<th>Date</th>
+				<th>Activity</th>
+				@if (participantNames.Count > 1)
+				{
+					<th>Participant</th>
+				}
+				<th>Location</th>
+				<th>Status</th>
+				<th>Checked in</th>
+			</tr>
+		</thead>
+		<tbody>
+			@foreach (var record in records)
+			{
+				<tr>
+					<td>@record.SessionStart.ToString("MMM d, yyyy")</td>
+					<td>@record.ActivityName</td>
+					@if (participantNames.Count > 1)
+					{
+						<td>@participantNames.GetValueOrDefault(record.ParticipantId, "—")</td>
+					}
+					<td>@record.Room</td>
+					<td>
+						<span class="badge @(BadgeClass(record.Status))">@(record.Status == AttendanceStatus.NoShow ? "No-show" : record.Status.ToString())</span>
+					</td>
+					<td>@(IsCheckIn(record) ? record.CheckInUtc.ToLocalTime().ToString("MMM d, h:mm tt") : "—")</td>
+				</tr>
+			}
+		</tbody>
+	</table>
+}
+
+@code {
+	private List<AttendanceRecord> records = new();
+	private Dictionary<int, string> participantNames = new();
+	private bool isLoading = true;
+	private string? errorMessage;
+
+	// Only present or late entries are completed check-ins.
+	private static bool IsCheckIn(AttendanceRecord record) =>
+		record.Status is AttendanceStatus.Present or AttendanceStatus.Late;
+
+	private static string BadgeClass(AttendanceStatus status) => status switch
+	{
+		AttendanceStatus.Present => "bg-success",
+		AttendanceStatus.Late => "bg-warning text-dark",
+		_ => "bg-secondary"
+	};
+
+	protected override async Task OnInitializedAsync()
+	{
+		try
+		{
+			var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+			if (!int.TryParse(authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var userId))
+			{
+				errorMessage = "Unable to identify your account.";
+				return;
+			}
+
+			await using var db = await DbFactory.CreateDbContextAsync();
+
+			var me = await db.Members.AsNoTracking().FirstOrDefaultAsync(m => m.UserId == userId);
+			participantNames[userId] = me?.Name ?? "Me";
+
+			// A household's primary guardian also sees their dependents' history.
+			if (me?.LinkedHouseholdId is int householdId
+				&& await db.Households.AnyAsync(h => h.HouseholdId == householdId && h.PrimaryGuardianId == userId))
+			{
+				var dependents = await db.Members.AsNoTracking()
+					.Where(m => m.LinkedHouseholdId == householdId && m.UserId != userId)
+					.ToListAsync();
+				foreach (var dependent in dependents)
+				{
+					participantNames[dependent.UserId] = dependent.Name;
+				}
+			}
+
+			records = await AttendanceService.GetHistoryAsync(db, participantNames.Keys.ToList());
+		}
+		catch (Exception)
+		{
+			errorMessage = "There was a problem loading your attendance.";
+		}
+		finally
+		{
+			isLoading = false;
+		}
+	}
+}

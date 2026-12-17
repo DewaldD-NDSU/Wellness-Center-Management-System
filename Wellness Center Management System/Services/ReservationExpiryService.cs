@@ -55,17 +55,19 @@ namespace Wellness_Center_Management_System.Services
             }
         }
 
-        // Confirmed and waitlisted reservations for sessions that have already ended become Expired.
+        // Confirmed and waitlisted reservations become Expired once the session ended more than the attendance-recording
+        // window ago. Until then staff still need the confirmed reservations as the class roster; members already see
+        // those registrations as Expired the moment the session ends (see MyRegistrations).
         public static async Task<int> ExpireEndedSessionsAsync(
             IDbContextFactory<WellnessCenterContext> dbFactory,
             CancellationToken cancellationToken = default)
         {
             await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-            var now = DateTime.Now;
+            var cutoff = DateTime.Now - AttendanceService.RecordingGrace;
 
             return await db.Reservations
                 .Where(r => (r.Status == ReservationStatus.Confirmed || r.Status == ReservationStatus.Waitlisted)
-                    && db.ProgramSessions.Any(s => s.SessionId == r.ProgramSessionId && s.EndTime < now))
+                    && db.ProgramSessions.Any(s => s.SessionId == r.ProgramSessionId && s.EndTime < cutoff))
                 .ExecuteUpdateAsync(
                     set => set.SetProperty(r => r.Status, ReservationStatus.Expired),
                     cancellationToken);

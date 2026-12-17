@@ -40,6 +40,10 @@ namespace Wellness_Center_Management_System.Data
             modelBuilder.Entity<TrainerAppointment>().HasIndex(a => new { a.MemberId, a.DateTime });
             modelBuilder.Entity<TrainerAvailability>().HasIndex(a => new { a.TrainerId, a.StartTime });
 
+            // Rosters read a session's logs; member history reads a participant's logs.
+            modelBuilder.Entity<AttendanceLog>().HasIndex(a => new { a.SessionId, a.ParticipantId });
+            modelBuilder.Entity<AttendanceLog>().HasIndex(a => new { a.ParticipantId, a.CheckInTimestamp });
+
             // Deleting a plan clears it from its members instead of blocking the delete.
             modelBuilder.Entity<Member>()
                 .HasOne(m => m.MembershipPlan)
