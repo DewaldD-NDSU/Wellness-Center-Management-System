@@ -144,6 +144,20 @@ public sealed class EntityEndpointsTests : DbTestBase
         Assert.AreEqual(HttpStatusCode.NotFound, missing.StatusCode);
     }
 
+    [TestMethod]
+    public async Task Create_WithRequiredColumnsSetToNull_ReportsEachMissingProperty()
+    {
+        await using var host = await EntityApiHost.StartAsync(Factory);
+
+        using var content = new StringContent("{\"name\":null,\"email\":null,\"dateOfBirth\":\"1990-01-01T00:00:00\"}", System.Text.Encoding.UTF8, "application/json");
+        using var response = await host.Client.PostAsync("/members/", content);
+        var body = await response.Content.ReadAsStringAsync();
+
+        Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
+        StringAssert.Contains(body, "Name is required.");
+        StringAssert.Contains(body, "Email is required.");
+    }
+
     private sealed class EntityApiHost(WebApplication app, HttpClient client) : IAsyncDisposable
     {
         public HttpClient Client { get; } = client;

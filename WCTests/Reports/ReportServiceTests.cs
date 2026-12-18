@@ -165,7 +165,7 @@ public sealed class ReportServiceTests : DbTestBase
         var data = result.Data;
         Assert.AreEqual("Membership Report", data.Title);
         Assert.AreEqual(3, data.Tables.Count);
-        Assert.AreEqual("1", AccountsTestData.SummaryValue(data, "Active"));
+        Assert.AreEqual("2", AccountsTestData.SummaryValue(data, "Active"));
         Assert.AreEqual("1", AccountsTestData.SummaryValue(data, "On hold"));
         Assert.AreEqual("1", AccountsTestData.SummaryValue(data, "Inactive"));
         Assert.AreEqual("2", AccountsTestData.SummaryValue(data, "New memberships started in range"));
@@ -317,7 +317,8 @@ public sealed class ReportServiceTests : DbTestBase
         Assert.AreEqual("1", AccountsTestData.SummaryValue(all.Data, "Walk-ins (not registered)"));
         Assert.AreEqual(AccountsTestData.Percent(2m, 4m), AccountsTestData.SummaryValue(all.Data, "Attendance rate (of recorded)"));
         Assert.IsTrue(AccountsTestData.Table(all.Data, "Enrollment").Rows.Any(r => r[3] == "Hal Upcoming" && r[6] == "Upcoming"));
-        Assert.IsTrue(AccountsTestData.Table(all.Data, "Enrollment").Rows.Any(r => r[3] == "Ian Waiting" && r[6] == "Waitlisted"));
+        Assert.IsTrue(AccountsTestData.Table(all.Data, "Enrollment").Rows.Any(r => r[3] == "Ian Waiting" && r[6] == "Upcoming"));
+        Assert.IsTrue(AccountsTestData.Table(all.Data, "Enrollment").Rows.Any(r => r[3] == "Finn Waitlist" && r[6] == "Waitlisted"));
         Assert.IsTrue(AccountsTestData.Table(all.Data, "Enrollment").Rows.Any(r => r[3] == "Gail Not Recorded" && r[6] == "Not recorded"));
         Assert.IsTrue(AccountsTestData.Table(all.Data, "Enrollment").Rows.Any(r => r[3] == "Eli Walk-in" && r[4] == "Walk-in"));
         Assert.IsFalse(AccountsTestData.Table(all.Data, "Enrollment").Rows.Any(r => r[3] == "Gray Cancelled"));

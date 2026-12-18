@@ -21,6 +21,8 @@ public abstract class DbTestBase
 
     protected IDbContextFactory<WellnessCenterContext> Factory { get; private set; } = null!;
 
+    protected string ConnectionString => connectionString;
+
     // A fresh context. Tests should dispose it, or create a new one to prove data really reached the database.
     protected WellnessCenterContext NewContext() => Factory.CreateDbContext();
 

@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace Wellness_Center_Management_System.Models
 {
@@ -116,6 +117,7 @@ namespace Wellness_Center_Management_System.Models
     public class NotificationPreference
     {
         [Key]
+        [DatabaseGenerated(DatabaseGeneratedOption.None)]
         public int UserId { get; set; }
 
         public bool EmailEnabled { get; set; } = true;

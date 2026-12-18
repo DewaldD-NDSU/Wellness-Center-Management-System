@@ -366,7 +366,7 @@ public sealed class AuditQueryServiceTests : DbTestBase
         using var response = await host.GetAsync("/audit-log/export" + query, admin.UserId.ToString());
 
         Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.AreEqual("Dates must be written as yyyy-MM-dd.", await response.Content.ReadAsStringAsync());
+        Assert.AreEqual("\"Dates must be written as yyyy-MM-dd.\"", await response.Content.ReadAsStringAsync());
     }
 
     [TestMethod]

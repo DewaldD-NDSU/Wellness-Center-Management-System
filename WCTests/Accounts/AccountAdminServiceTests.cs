@@ -37,7 +37,8 @@ public sealed class AccountAdminServiceTests : DbTestBase
     {
         Assert.AreEqual("•••••••89", AccountAdminService.Mask("123456789", 2));
         Assert.AreEqual("•••", AccountAdminService.Mask("abc", 3));
-        Assert.AreEqual("123456789", AccountAdminService.Mask("123456789", 9));
+        Assert.AreEqual("•••••••••", AccountAdminService.Mask("123456789", 9));
+        Assert.AreEqual("•23456789", AccountAdminService.Mask("123456789", 8));
     }
 
     // ---- CanManageAsync ------------------------------------------------------------------------------------

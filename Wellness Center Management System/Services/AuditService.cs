@@ -74,9 +74,10 @@ namespace Wellness_Center_Management_System.Services
         public static string Trim(string? text, int max) =>
             string.IsNullOrEmpty(text) ? string.Empty : text.Length <= max ? text : text[..(max - 1)] + "…";
 
+        // A timestamp read back from the database has no Kind, while the one the writer hashed was UTC, so both are forced to UTC here.
         public static string ComputeHash(AuditLog row) =>
             Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('|',
-                row.PreviousHash, row.Timestamp.ToString("O"), row.Category, row.Severity, row.Action, row.Succeeded,
+                row.PreviousHash, DateTime.SpecifyKind(row.Timestamp, DateTimeKind.Utc).ToString("O"), row.Category, row.Severity, row.Action, row.Succeeded,
                 row.ActorId, row.ActorName, row.ActorRole, row.TargetType, row.TargetId, row.Summary, row.Details, row.IpAddress))));
 
         public static async Task WriteAsync(AuditEntry entry)

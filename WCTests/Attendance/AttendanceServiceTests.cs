@@ -47,7 +47,7 @@ public sealed class AttendanceServiceTests : DbTestBase
     }
 
     [TestMethod]
-    [DataRow(99, "Studio A", 0, 8, 1)]
+    [DataRow(99, "Studio A", 0, 10, 1)]
     [DataRow(99, "Studio A", 10, 10, 1)]
     [DataRow(99, "Studio A", 11, 10, 2)]
     [DataRow(99, "Studio A", 25, 10, 3)]
@@ -721,6 +721,7 @@ public sealed class AttendanceServiceTests : DbTestBase
         var member = await AttendanceTestData.AddMemberAsync(db);
         await AttendanceTestData.AddReservationAsync(db, member.UserId, scene.Session.SessionId);
         var original = await AttendanceTestData.AddLogAsync(db, member.UserId, scene.Session.SessionId, AttendanceStatus.Present, timestamp: DateTime.UtcNow.AddHours(-2));
+        var originalTimestamp = original.CheckInTimestamp;
 
         var outcome = await AttendanceService.RecordAsync(db, scene.Instructor.UserId, scene.Session.SessionId, new[] { Mark(member, AttendanceStatus.Late) }, false);
 
@@ -728,7 +729,7 @@ public sealed class AttendanceServiceTests : DbTestBase
         var log = (await LogsAsync(scene.Session.SessionId)).Single();
         Assert.AreEqual(original.LogId, log.LogId);
         Assert.AreEqual(AttendanceStatus.Late, log.Status);
-        Assert.IsGreaterThan(original.CheckInTimestamp.AddHours(1), log.CheckInTimestamp);
+        Assert.IsGreaterThan(originalTimestamp.AddHours(1), log.CheckInTimestamp);
         Assert.AreEqual(scene.Instructor.UserId, log.RecordedByStaffId);
     }
 

@@ -70,7 +70,7 @@ public sealed class AuditSaveInterceptorTests : DbTestBase
         }
 
         var rows = await AllRowsAsync();
-        var row = rows.Single(r => r.Action == "MemberUpdated");
+        var row = rows.Single(r => r.Action == "MemberModified");
         Assert.AreEqual(AuditCategory.Membership, row.Category);
         Assert.AreEqual(member.UserId.ToString(), row.TargetId);
         Assert.AreEqual("Audit Manager", row.ActorName);

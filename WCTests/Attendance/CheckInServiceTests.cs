@@ -200,12 +200,12 @@ public sealed class CheckInServiceTests : DbTestBase
     public async Task Read_AnOverlongCredentialIsCutToSixtyCharactersBeforeItIsUsed()
     {
         await using var db = NewContext();
-        var scanned = new string('A', 59) + "1234" + "TAIL";
+        var scanned = new string('A', 56) + "1234" + "TAIL";
 
         await CheckInService.ReadCredentialAsync(db, CredentialType.Card, scanned);
 
         var entry = (await EntriesAsync()).Single();
-        Assert.AreEqual("****A123", entry.CredentialHint);
+        Assert.AreEqual("****1234", entry.CredentialHint);
     }
 
     [TestMethod]

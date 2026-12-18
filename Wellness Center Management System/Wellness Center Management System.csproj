@@ -33,7 +33,6 @@
 
   <ItemGroup>
     <Folder Include="Components\Pages\UserPages\" />
-    <Folder Include="Migrations\" />
   </ItemGroup>
 
 </Project>

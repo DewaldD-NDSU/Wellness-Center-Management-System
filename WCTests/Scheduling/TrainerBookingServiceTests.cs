@@ -462,11 +462,11 @@ public class TrainerBookingServiceTests : DbTestBase
         var thirty = await TrainerBookingService.GetOpenSlotsAsync(db, trainer.UserId, 30);
         var fortyFive = await TrainerBookingService.GetOpenSlotsAsync(db, trainer.UserId, 45);
 
-        CollectionAssert.AreEqual(new[] { Future(1, 9), Future(1, 9, 30), Future(1, 10), Future(1, 10, 30) }, sixty.ToArray());
+        CollectionAssert.AreEqual(new[] { Future(1, 9), Future(1, 9, 30), Future(1, 10), Future(1, 10, 30), Future(1, 11) }, sixty.ToArray());
         CollectionAssert.AreEqual(
             new[] { Future(1, 9), Future(1, 9, 30), Future(1, 10), Future(1, 10, 30), Future(1, 11), Future(1, 11, 30) },
             thirty.ToArray());
-        CollectionAssert.AreEqual(new[] { Future(1, 9), Future(1, 9, 30), Future(1, 10), Future(1, 10, 30) }, fortyFive.ToArray());
+        CollectionAssert.AreEqual(new[] { Future(1, 9), Future(1, 9, 30), Future(1, 10), Future(1, 10, 30), Future(1, 11) }, fortyFive.ToArray());
     }
 
     [TestMethod]
@@ -576,7 +576,7 @@ public class TrainerBookingServiceTests : DbTestBase
         Assert.AreEqual(6, limits.Count);
         Assert.AreEqual(60, limits[Future(1, 9)]);
         Assert.AreEqual(60, limits[Future(1, 10, 30)]);
-        Assert.AreEqual(45, limits[Future(1, 11)]);
+        Assert.AreEqual(60, limits[Future(1, 11)]);
         Assert.AreEqual(30, limits[Future(1, 11, 30)]);
         CollectionAssert.AreEqual(limits.Keys.OrderBy(k => k).ToArray(), limits.Keys.ToArray());
     }

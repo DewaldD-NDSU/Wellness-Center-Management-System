@@ -300,7 +300,20 @@ namespace Wellness_Center_Management_System.Services
             pref.EmailEnabled = email;
             pref.SmsEnabled = sms;
             pref.PushEnabled = push;
-            await db.SaveChangesAsync();
+            try
+            {
+                await db.SaveChangesAsync();
+            }
+            catch (DbUpdateException) when (db.Entry(pref).State == EntityState.Added)
+            {
+                // A double click raced another insert for the same user; update the row that won.
+                db.Entry(pref).State = EntityState.Detached;
+                var existing = await db.NotificationPreferences.FirstAsync(p => p.UserId == userId);
+                existing.EmailEnabled = email;
+                existing.SmsEnabled = sms;
+                existing.PushEnabled = push;
+                await db.SaveChangesAsync();
+            }
         }
 
         // ---- Announcements ----------------------------------------------------------------------------------
